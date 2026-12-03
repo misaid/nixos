@@ -318,7 +318,11 @@ phase "Building $HOST"
 info "This takes a while: it downloads and builds the whole system."
 BUILD=(nixos-rebuild switch --flake "$DEST#$HOST")
 if [ "$INTERACTIVE" = 1 ] && command -v nom >/dev/null 2>&1; then
-  "${BUILD[@]}" --log-format internal-json |& nom --json ||
+  # nom prints the text of every download (type 100) activity as a line. Raising
+  # its verbosity level past nom's cutoff hides those lines but keeps the
+  # Downloads panel counting them.
+  "${BUILD[@]}" --log-format internal-json |&
+    sed -u '/"type":100/s/"level":3/"level":7/' | nom --json ||
     die "nixos-rebuild failed. Fix the error above and re-run."
 else
   "${BUILD[@]}" || die "nixos-rebuild failed. Fix the error above and re-run."
