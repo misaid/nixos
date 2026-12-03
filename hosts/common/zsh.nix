@@ -65,9 +65,6 @@
       export EDITOR="nvim"
       export HISTFILE="$HOME/.zsh_history"
 
-      # sops-nix secret (see secrets.nix); absent until secrets/secrets.yaml exists.
-      [ -r /run/secrets/anthropic_api_key ] && export ANTHROPIC_API_KEY="$(< /run/secrets/anthropic_api_key)"
-
       HISTSIZE=10000
       SAVEHIST=10000
       export ANDROID_HOME="$HOME/Android/Sdk"

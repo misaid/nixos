@@ -28,7 +28,7 @@
     # (texlive.combine { inherit (texlive) scheme-medium latexmk; })
 
     # Binaries backing the dotfiles-managed configs (github.com/misaid/dotfiles).
-    # nvim/zsh/avante come from the flake itself, not here.
+    # nvim and zsh come from the flake itself, not here.
     alacritty
     ghostty
     btop

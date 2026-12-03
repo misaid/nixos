@@ -72,7 +72,7 @@
         setup = "require('mini.ai').setup()";
       };
       dressing = {
-        # dressing.nvim (avante input provider dependency)
+        # dressing.nvim (nicer vim.ui.select / vim.ui.input)
         package = pkgs.vimPlugins.dressing-nvim;
         setup = "require('dressing').setup()";
       };

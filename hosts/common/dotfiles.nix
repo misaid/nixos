@@ -1,5 +1,5 @@
 # Configs from the dotfiles flake input (github:misaid/dotfiles), placed by
-# Home Manager. nvim, zsh, avante.nvim,
+# Home Manager. nvim, zsh,
 # spicetify and tmux are NOT taken from there; the flake owns them.
 { config, lib, pkgs, inputs, ... }:
 

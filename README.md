@@ -173,8 +173,8 @@ sudo nixos-rebuild switch --rollback
 ## Dotfiles (declarative)
 
 `github.com/misaid/dotfiles` is a non-flake input, placed by Home Manager
-(`hosts/common/dotfiles.nix`). Not taken from it: `nvim`, `zsh`,
-`avante.nvim` and `tmux` — the flake owns those (nvf / the omz module /
+(`hosts/common/dotfiles.nix`). Not taken from it: `nvim`, `zsh`
+and `tmux` — the flake owns those (nvf / the omz module /
 `hosts/common/tmux.nix`).
 
 - **Static configs** (alacritty, cava, fastfetch, ghostty, hypr, hyprpanel,
@@ -232,13 +232,13 @@ nix develop                                   # sops + age
 sudo mkdir -p /var/lib/sops-nix
 sudo env PATH="$PATH" age-keygen -o /var/lib/sops-nix/key.txt   # prints the public key
 # .sops.yaml:  creation_rules: [{ path_regex: secrets/.*\.yaml$, age: <public key> }]
-mkdir secrets && sops secrets/secrets.yaml    # add:  anthropic_api_key: sk-ant-...
+mkdir secrets && sops secrets/secrets.yaml    # add:  name: value
 git add secrets .sops.yaml && sudo nixos-rebuild switch --flake .#<name>
 ```
 
-The key is exposed as `/run/secrets/anthropic_api_key` (owner: your user)
-and exported as `ANTHROPIC_API_KEY` by zsh for avante.nvim. The private
-age key never enters git; the encrypted `secrets.yaml` can.
+Declare each secret in `hosts/common/secrets.nix`. It is then available as
+`/run/secrets/<name>`. The private age key never enters git; the encrypted
+`secrets.yaml` can.
 
 ## Add a new machine
 

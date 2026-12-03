@@ -10,7 +10,6 @@
     ./languages.nix
     ./snacks.nix
     ./editor.nix
-    ./ai.nix
     ./extra-plugins.nix
     ./keymaps-motion.nix
     ./keymaps-buffers-editing.nix
