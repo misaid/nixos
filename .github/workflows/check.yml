@@ -1,34 +1,62 @@
 name: check
-on: [push, pull_request]
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Read-only token for everything; no job here needs more.
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+# Actions are pinned to commit SHAs (the tag is in the comment); Dependabot
+# keeps them current (.github/dependabot.yml). Tool versions come from
+# flake.lock via `nix develop`, not from whatever nixpkgs is today.
 jobs:
-  check:
-    runs-on: ubuntu-latest
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: DeterminateSystems/nix-installer-action@main
-      - uses: DeterminateSystems/magic-nix-cache-action@main
-      - name: Lint
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - name: Format (nixfmt)
+        run: nix develop --command bash -c "git ls-files -z '*.nix' | xargs -0 nixfmt --check"
+      - name: Lint (statix, deadnix)
         run: |
-          nix run nixpkgs#statix -- check .
-          nix run nixpkgs#deadnix -- --fail .
-      # hardware-configuration.nix is gitignored per machine; stub it so the
-      # host configs can evaluate and build in CI.
+          nix develop --command statix check .
+          nix develop --command deadnix --fail .
+      - name: Shell scripts (shellcheck)
+        run: |
+          nix develop --command bash -c "git ls-files -z '*.sh' | xargs -0 shellcheck"
+      - name: Evaluate every host
+        run: |
+          .github/scripts/stub-hardware.sh
+          nix flake check --no-build
+
+  build:
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [vmware, nixos]
+    steps:
+      # A full system closure unpacks to ~14 GiB; the runner image ships
+      # several toolchains we do not use. Drop them before building.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force || true
+          df -h /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       - name: Stub hardware configs
-        run: |
-          for d in hosts/*/; do
-            [ -f "$d/configuration.nix" ] || continue
-            cat > "$d/hardware-configuration.nix" <<'EOF'
-          { ... }: {
-            fileSystems."/" = { device = "/dev/disk/by-label/nixos"; fsType = "ext4"; };
-            fileSystems."/boot" = { device = "/dev/disk/by-label/BOOT"; fsType = "vfat"; };
-            nixpkgs.hostPlatform = "x86_64-linux";
-          }
-          EOF
-            git add -f "$d/hardware-configuration.nix"
-          done
-      - run: nix flake check --no-build
-      - name: Build hosts
-        run: |
-          for h in vmware nixos; do
-            nix build ".#nixosConfigurations.$h.config.system.build.toplevel" --no-link
-          done
+        run: .github/scripts/stub-hardware.sh
+      - name: Build ${{ matrix.host }}
+        run: nix build ".#nixosConfigurations.${{ matrix.host }}.config.system.build.toplevel" --no-link --print-build-logs
