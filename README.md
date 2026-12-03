@@ -39,6 +39,10 @@ sudo bash /tmp/install.sh
   can opt out and get a pinned read-only copy instead.
 - **The Flatpak list is the source of truth.** Anything installed by hand and
   not listed is removed on the next rebuild.
+- **SSH is key-only.** `hosts/common/ssh.nix` enables sshd with passwords,
+  keyboard-interactive and root login off, for the login user only. Put your
+  public keys in `hosts/common/authorized-keys.nix` (empty by default, so
+  nobody can log in until you add one).
 - **Secrets use sops-nix.** They do nothing until `secrets/secrets.yaml`
   exists, so a fresh clone still builds.
 - **`hardware-configuration.nix` is never committed.** The installer generates
