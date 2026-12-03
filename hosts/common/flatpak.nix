@@ -1,7 +1,7 @@
 # Declarative Flatpaks via nix-flatpak (module added in flake.nix).
 # Apps are grouped; which groups a machine gets is chosen by install.sh and
-# stored in hosts/<host>/flatpak-groups.nix (gitignored, e.g. [ "essentials" ]).
-# Without that file every group is installed. The selected set is
+# stored in hosts/<host>/flatpak-groups.nix (tracked, e.g. [ "essentials" ];
+# the committed default installs every group). The selected set is
 # authoritative: anything installed by hand and not in it is removed on the
 # next rebuild (uninstallUnmanaged). Installs run in a systemd service after
 # activation, so the first switch needs network.
@@ -39,9 +39,9 @@ let
     ];
   };
 
-  selectionFile = ../${hostname}/flatpak-groups.nix;
-  selected =
-    if builtins.pathExists selectionFile then import selectionFile else builtins.attrNames groups;
+  # Tracked per host (default: everything); install.sh overwrites it.
+  selected = import ../${hostname}/flatpak-groups.nix;
+  pick = g: groups.${g} or (throw "hosts/${hostname}/flatpak-groups.nix: unknown group '${g}'");
 in
 {
   services.flatpak = {
@@ -49,6 +49,6 @@ in
     uninstallUnmanaged = true;
     update.onActivation = false; # updates are explicit: `fu` alias / flatpak update
 
-    packages = builtins.concatMap (g: groups.${g}) selected;
+    packages = builtins.concatMap pick selected;
   };
 }

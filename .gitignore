@@ -4,9 +4,3 @@ hosts/*/hardware-configuration.nix
 # nix build output symlinks
 result
 result-*
-
-# Flatpak groups chosen by install.sh on each machine.
-hosts/*/flatpak-groups.nix
-
-# Login username entered in install.sh, overriding the flake hosts table.
-hosts/*/username.nix

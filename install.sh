@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Fresh-machine installer for this flake. Run on the target machine:
-#   curl -L -o /tmp/install.sh https://nix.msaid.dev
+#   curl -fsSL -o /tmp/install.sh https://nix.msaid.dev
 #   sudo bash /tmp/install.sh [hostname] [username]
+# That tracks main. To install an exact, reviewable revision instead, fetch
+# this script from the same tag or commit, check it, and pin the config to it:
+#   curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/misaid/nixos/<rev>/install.sh
+#   sha256sum /tmp/install.sh        # compare with a checksum you trust
+#   sudo NIXOS_REV=<rev> bash /tmp/install.sh <hostname> <username>
 # With no arguments it asks (host, username, Flatpak groups, confirmation) using
 # gum (Charm), which it bootstraps through nix-shell together with git and
 # nix-output-monitor. Pass both arguments, or run without a TTY, for a fully
@@ -11,16 +16,20 @@
 # declarative and applied by the rebuild itself (Flatpaks install afterwards
 # via a systemd service and need network).
 # Branch: main by default; override with NIXOS_BRANCH=<branch>.
+# Revision: NIXOS_REV=<tag|commit> checks that out (detached) after the clone
+# and refuses to continue if an existing checkout is at a different commit.
+# The installed commit is always shown in the review step.
 # Flatpak groups: asked interactively, or FLATPAK_GROUPS=essentials,extras|none.
 # Regenerate an existing hardware config with REGEN_HW=1.
 set -euo pipefail
 
 REPO="https://github.com/misaid/nixos"
 BRANCH="${NIXOS_BRANCH:-main}"
+REV="${NIXOS_REV:-}"
 DEST="/etc/nixos"
 
 if [ "$EUID" -ne 0 ]; then
-  exec sudo --preserve-env=NIXOS_BRANCH,FLATPAK_GROUPS,REGEN_HW bash "$0" "$@"
+  exec sudo --preserve-env=NIXOS_BRANCH,NIXOS_REV,FLATPAK_GROUPS,REGEN_HW bash "$0" "$@"
 fi
 
 # Bootstrap gum + git only if either is missing; the guard prevents re-exec loops.
@@ -170,10 +179,17 @@ if [ -d "$DEST" ] && [ ! -e "$DEST/.git" ]; then
 fi
 if [ ! -e "$DEST/.git" ]; then
   spin "Cloning $REPO" git clone -b "$BRANCH" "$REPO" "$DEST"
+  [ -z "$REV" ] || spin "Checking out $REV" git -C "$DEST" checkout -q --detach "$REV"
 else
   info "Using the existing checkout in $DEST."
 fi
 cd "$DEST"
+COMMIT=$(git rev-parse --short=12 HEAD)
+if [ -n "$REV" ]; then
+  WANT=$(git rev-parse --short=12 "$REV^{commit}" 2>/dev/null) || die "Unknown revision '$REV' in $DEST."
+  [ "$WANT" = "$COMMIT" ] || die "$DEST is at $COMMIT, not $REV ($WANT). Check it out first or remove $DEST."
+fi
+ok "Config revision: $COMMIT"
 
 # 3. Host, username, hardware config.
 phase "Setting up this machine"
@@ -187,13 +203,11 @@ fi
 [ -f "hosts/$HOST/configuration.nix" ] || die "Unknown host '$HOST'. Available: ${AVAILABLE[*]}"
 ok "Host: $HOST"
 
-# The login name is whatever you enter here. flake.nix has a default per host;
-# a different answer is stored in hosts/<host>/username.nix (gitignored, staged
-# like the hardware config) and the flake uses that instead.
-FLAKE_USER=$(sed -n "/^ *$HOST *= *{/,/};/s/.*username *= *\"\([^\"]*\)\".*/\1/p" flake.nix | head -n1)
+# The login name is whatever you enter here. It lives in hosts/<host>/username.nix
+# (tracked, committed default; this overwrites it for this machine).
 UF="hosts/$HOST/username.nix"
-CURRENT="$FLAKE_USER"
-[ -s "$UF" ] && CURRENT=$(tr -d '" \n' <"$UF")
+[ -s "$UF" ] || die "$UF is missing from the checkout."
+CURRENT=$(tr -d '" \n' <"$UF")
 USERNAME="${2:-${CURRENT:-nixmo}}"
 if [ -z "${2:-}" ] && [ "$INTERACTIVE" = 1 ]; then
   ask "Login username (the account you created in the installer)"
@@ -201,15 +215,8 @@ if [ -z "${2:-}" ] && [ "$INTERACTIVE" = 1 ]; then
 fi
 [ -n "$USERNAME" ] || die "Empty username."
 [[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "Invalid username '$USERNAME' (lowercase letters, digits, _ and -)."
-if [ "$USERNAME" != "$FLAKE_USER" ]; then
-  printf '"%s"\n' "$USERNAME" >"$UF"
-  git add -f "$UF"
-  ok "User: $USERNAME (flake default is '$FLAKE_USER')"
-else
-  rm -f "$UF"
-  git rm -q --cached -f --ignore-unmatch "$UF"
-  ok "User: $USERNAME"
-fi
+printf '"%s"\n' "$USERNAME" >"$UF"
+ok "User: $USERNAME"
 
 # This machine's hardware config (gitignored: UUIDs differ per install).
 HW="hosts/$HOST/hardware-configuration.nix"
@@ -228,10 +235,11 @@ grep -q 'fileSystems."/boot"' "$HW" || die "No /boot ESP in the hardware config 
 git add -f "$HW"
 
 # 4. Flatpak apps: yes/no, then which groups. The choice is stored per host in
-#    a gitignored file that flatpak.nix reads (staged like the hardware config).
+#    hosts/<host>/flatpak-groups.nix (tracked; this overwrites the default).
 #    Non-interactive: FLATPAK_GROUPS="essentials,extras" or "none"; default all.
 phase "Choosing Flatpak apps"
 FP="hosts/$HOST/flatpak-groups.nix"
+[ -f "$FP" ] || die "$FP is missing from the checkout."
 # Sizes are from Flathub (download / installed), apps plus the GNOME,
 # Freedesktop and KDE runtimes they need. Runtimes are shared, so the
 # extras figure is what they add on top of essentials.
@@ -278,7 +286,6 @@ fi
   done
   printf ']\n'
 } >"$FP"
-git add -f "$FP"
 FP_LABEL=$(tr -d '[]"' <"$FP" | xargs)
 FP_LABEL="${FP_LABEL// / + }"
 ok "Flatpaks: ${FP_LABEL:-none}"
@@ -296,6 +303,7 @@ printf '%s\n' \
   "Host|$HOST" \
   "User|$USERNAME" \
   "Branch|$BRANCH" \
+  "Commit|$COMMIT" \
   "Flatpaks|${FP_LABEL:-none}" \
   "Free disk|${AVAIL_GB:-?} GiB" \
   "System size|~4.3 GiB download, ~14 GiB disk" \

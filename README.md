@@ -17,7 +17,7 @@ dotfiles, Flatpaks and secrets all come from this repo.
 On a fresh UEFI install:
 
 ```bash
-curl -L -o /tmp/install.sh https://nix.msaid.dev
+curl -fsSL -o /tmp/install.sh https://nix.msaid.dev
 sudo bash /tmp/install.sh
 ```
 
@@ -27,13 +27,13 @@ sudo bash /tmp/install.sh
 |---|---|
 | **Stack** | NixOS unstable, Home Manager, Hyprland with caelestia-shell, nvf, tmux, zsh, nix-flatpak, sops-nix, systemd-boot. |
 | **Hosts** | `vmware` (a VM) and `nixos` (the desktop). Adding one is a table entry plus a directory, see [Add a new machine](#add-a-new-machine). |
-| **Checks** | statix, deadnix and `nix flake check`, plus a build of every host in CI. |
+| **Checks** | nixfmt, statix, deadnix, shellcheck and `nix flake check`, plus a build of every host in CI. A weekly workflow opens a `flake.lock` update PR. |
 
 ### Worth knowing
 
 - **One table lists the hosts.** The hostname comes from the `hosts` table in
-  `flake.nix`. The table's `username` is only a default: the installer asks
-  for the login name and uses whatever you enter.
+  `flake.nix`. The login name lives in `hosts/<name>/username.nix` (a
+  committed default); the installer asks for it and overwrites that file.
 - **Dotfiles live in their own repo.** By default `~/.config`
   links into a checkout at `~/dotfiles`, so editing a config edits git. A host
   can opt out and get a pinned read-only copy instead.
@@ -42,7 +42,8 @@ sudo bash /tmp/install.sh
 - **Secrets use sops-nix.** They do nothing until `secrets/secrets.yaml`
   exists, so a fresh clone still builds.
 - **`hardware-configuration.nix` is never committed.** The installer generates
-  it per machine and stages it with `git add -f`.
+  it per machine and stages it with `git add -f`. Without it the flake stops
+  with a message saying so, rather than a cryptic path error.
 
 > **Heads up.** This is my own config, published for reference. Read `flake.nix`
 > and the modules before running it on a machine you care about, and note
@@ -83,7 +84,7 @@ One-shot (does every step below, with checks):
 _Simulated run: the real `install.sh`, with a fake `nixos-rebuild` and hardware scan around it (`docs/demo/`; re-record with `vhs docs/demo/demo.tape`)._
 
 ```bash
-curl -L -o /tmp/install.sh https://nix.msaid.dev
+curl -fsSL -o /tmp/install.sh https://nix.msaid.dev
 sudo bash /tmp/install.sh          # asks for host + username; or: ... <name> [username]
 ```
 
@@ -91,6 +92,17 @@ sudo bash /tmp/install.sh          # asks for host + username; or: ... <name> [u
 (plus a plain info page for browsers), so there is nothing to keep in sync.
 The raw URL works too:
 `https://raw.githubusercontent.com/misaid/nixos/main/install.sh`.
+
+That tracks `main`. To install an exact revision instead, fetch the script
+from that tag or commit, check it against a checksum you trust, and pin the
+config to the same revision (the review step prints the commit it installs):
+
+```bash
+curl -fsSL -o /tmp/install.sh https://raw.githubusercontent.com/misaid/nixos/<rev>/install.sh
+sha256sum /tmp/install.sh
+sudo NIXOS_REV=<rev> bash /tmp/install.sh <hostname> <username>
+```
+
 The script bootstraps `git` and `gum` itself via `nix-shell` if they are
 missing. Hosts are `vmware` (the VM) and `nixos` (the desktop).
 
@@ -115,7 +127,9 @@ sudo nixos-generate-config --show-hardware-config \
 # 4. Sanity check: the file from step 3 must contain a fileSystems."/boot"
 #    entry (vfat ESP). If not, reinstall with UEFI enabled.
 
-# 5. Stage the hardware config so the flake can see it. Flakes only evaluate
+# 5. Stage the hardware config so the flake can see it. Also put the login
+#    name in hosts/<name>/username.nix (e.g. "yourname", quotes included);
+#    that file is tracked, so no -f needed. Flakes only evaluate
 #    git-tracked files, so this force-add is REQUIRED — but never commit the
 #    file (that would publish your disk UUIDs). Like clone, git itself comes
 #    via nix-shell until the first rebuild installs it system-wide.
@@ -212,9 +226,10 @@ and `tmux` — the flake owns those (nvf / the omz module /
 `hosts/common/flatpak.nix` (nix-flatpak) holds the apps in two groups:
 `essentials` and `extras`. `install.sh` asks yes/no, then which
 groups, and stores the answer in `hosts/<host>/flatpak-groups.nix`
-(gitignored, like the hardware config). Non-interactively use
-`FLATPAK_GROUPS=essentials,extras` or `none`. With no such file, every group
-is installed.
+(tracked; the committed default installs every group, and the installer
+overwrites it for the machine). Non-interactively use
+`FLATPAK_GROUPS=essentials,extras` or `none`. An unknown group name is an
+evaluation error.
 `uninstallUnmanaged = true`, so anything installed by hand and not in the
 selected groups is **removed on the next rebuild**. Add or drop an app id in
 `flatpak.nix` and rebuild.
@@ -242,15 +257,14 @@ Declare each secret in `hosts/common/secrets.nix`. It is then available as
 
 ## Add a new machine
 
-1. `mkdir hosts/<name>` with `configuration.nix`, `home.nix`, and a locally
-   generated `hardware-configuration.nix` (manual install step 3 above;
-   never copy one from another machine).
+1. `mkdir hosts/<name>` with `configuration.nix`, `home.nix`,
+   `username.nix` (`"yourname"`), `flatpak-groups.nix` (`[ "essentials" "extras" ]`)
+   and a locally generated `hardware-configuration.nix` (manual install step 3
+   above; never copy one from another machine, never commit it).
 2. Add one entry to the `hosts` table in `flake.nix`:
-   `<name> = { system = "x86_64-linux"; username = "<login-user>"; };`
-   (or `"aarch64-linux"` for ARM). `username` is the default login;
-   `install.sh` asks for the real one and stores it in the gitignored
-   `hosts/<name>/username.nix`. Doing it by hand: put `"yourname"` in that
-   file and `git add -f` it. Use the name you create in the graphical
+   `<name>.system = "x86_64-linux";` (or `"aarch64-linux"` for ARM).
+   `install.sh` asks for the login name and writes it to
+   `hosts/<name>/username.nix`. Use the name you create in the graphical
    installer, or that installer user lingers unmanaged.
 3. The hostname is set automatically from the table key — don't set
    `networking.hostName` in the host config.
@@ -269,9 +283,13 @@ Declare each secret in `hosts/common/secrets.nix`. It is then available as
   installer one lingers unmanaged (wrong shell, no Home Manager). Re-run
   `install.sh` with the right name, or remove it with `sudo userdel -r <name>`.
 - **Flake input errors after months away:** `nix flake update`, then rebuild.
-- **`hardware-configuration.nix` invisible to the flake:** covered by
-  manual install step 5 (`git add -f`, never commit). If a rebuild ever complains
-  the file "is not tracked by Git", re-run that step.
+- **"hardware-configuration.nix is missing (or not staged in git)":** covered by
+  manual install step 5 (`git add -f`, never commit). The same goes for a rebuild
+  that says the file "is not tracked by Git".
+- **`git pull` complains about `username.nix` / `flatpak-groups.nix`:** machines
+  installed before these were tracked have them staged as new files. Run
+  `git rm --cached hosts/<name>/{username,flatpak-groups}.nix` (keeps your
+  copies), pull, then restore your values over the committed defaults.
 
 ## Layout & checks
 
@@ -280,9 +298,12 @@ Declare each secret in `hosts/common/secrets.nix`. It is then available as
 - `hosts/common/nvf/` — Neovim (nvf), split by concern; the `keymaps-*`
   files are order-sensitive (see `nvf/default.nix`).
 - `hosts/common/{dotfiles,flatpak,secrets,tmux}.nix` — see the sections above.
-- `nix develop` gives git, nixfmt, statix, deadnix, sops and age.
-- CI (`.github/workflows/check.yml`) runs statix, deadnix and
-  `nix flake check`, then builds every host with a stub hardware config.
+- `nix develop` gives git, nixfmt, shellcheck, statix, deadnix, sops and age.
+- CI (`.github/workflows/check.yml`, actions pinned to commit SHAs, read-only
+  token) runs nixfmt, statix, deadnix, shellcheck and `nix flake check`, then
+  builds every host with a stub hardware config. `update-lock.yml` opens a
+  weekly `flake.lock` PR; add an `UPDATE_LOCK_TOKEN` secret (a PAT) so CI runs
+  on it.
 - After editing `flake.nix` inputs run `nix flake lock` and commit
   `flake.lock`.
 
