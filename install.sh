@@ -235,10 +235,13 @@ FP="hosts/$HOST/flatpak-groups.nix"
 # Sizes are from Flathub (download / installed), apps plus the GNOME,
 # Freedesktop and KDE runtimes they need. Runtimes are shared, so the
 # extras figure is what they add on top of essentials.
-ESS_LABEL="essentials  (~2.0 GiB download, ~5.2 GiB on disk, with runtimes)"
-EXT_LABEL="extras  (+~2.3 GiB download, +~5.5 GiB on disk, on top of essentials)"
+# No commas in the labels: gum splits --selected on commas.
+ESS_LABEL="essentials  (~2.0 GiB download · ~5.2 GiB disk · incl. runtimes)"
+EXT_LABEL="extras  (+~2.3 GiB download · +~5.5 GiB disk · on top of essentials)"
 # Default answer: the previous choice on this machine, else everything.
+HAVE_PREV=0
 if [ -s "$FP" ]; then
+  HAVE_PREV=1
   DEFAULT=$(tr -d '[]"' <"$FP" | xargs | tr ' ' ,)
   [ -n "$DEFAULT" ] || DEFAULT="none"
 else
@@ -246,7 +249,7 @@ else
 fi
 CHOSEN="${FLATPAK_GROUPS:-$DEFAULT}"
 if [ -z "${FLATPAK_GROUPS:-}" ] && [ "$INTERACTIVE" = 1 ]; then
-  [ "$DEFAULT" = none ] || info "Previous choice on this machine: $DEFAULT"
+  [ "$HAVE_PREV" = 1 ] && info "Previous choice on this machine: ${DEFAULT}"
   ask "Install Flatpak apps?"
   CONFIRM_ARGS=()
   [ "$DEFAULT" = none ] && CONFIRM_ARGS=(--default=false)
