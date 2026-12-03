@@ -25,7 +25,7 @@ sudo bash /tmp/install.sh
 
 | | |
 |---|---|
-| **Stack** | NixOS unstable, Home Manager, Hyprland with caelestia-shell, nvf, tmux, zsh, spicetify-nix, nix-flatpak, sops-nix, systemd-boot. |
+| **Stack** | NixOS unstable, Home Manager, Hyprland with caelestia-shell, nvf, tmux, zsh, nix-flatpak, sops-nix, systemd-boot. |
 | **Hosts** | `vmware` (a VM) and `nixos` (the desktop). Adding one is a table entry plus a directory, see [Add a new machine](#add-a-new-machine). |
 | **Checks** | statix, deadnix and `nix flake check`, plus a build of every host in CI. |
 
@@ -56,7 +56,6 @@ sudo bash /tmp/install.sh
 - [Dotfiles](#dotfiles-declarative)
 - [Flatpaks](#flatpaks-declarative)
 - [Secrets](#secrets-sops-nix)
-- [Spotify](#spotify-spicetify)
 - [Add a new machine](#add-a-new-machine)
 - [Troubleshooting](#troubleshooting)
 - [Layout & checks](#layout--checks)
@@ -170,8 +169,8 @@ sudo nixos-rebuild switch --rollback
 
 `github.com/misaid/dotfiles` is a non-flake input, placed by Home Manager
 (`hosts/common/dotfiles.nix`). Not taken from it: `nvim`, `zsh`,
-`avante.nvim`, `spicetify` and `tmux` — the flake owns those (nvf / the omz
-module / spicetify-nix / `hosts/common/tmux.nix`).
+`avante.nvim` and `tmux` — the flake owns those (nvf / the omz module /
+`hosts/common/tmux.nix`).
 
 - **Static configs** (alacritty, cava, fastfetch, ghostty, hypr, hyprpanel,
   jrnl, kitty, lazygit, mpv, neofetch, zathura, zed) have two modes:
@@ -229,15 +228,6 @@ git add secrets .sops.yaml && sudo nixos-rebuild switch --flake .#<name>
 The key is exposed as `/run/secrets/anthropic_api_key` (owner: your user)
 and exported as `ANTHROPIC_API_KEY` by zsh for avante.nvim. The private
 age key never enters git; the encrypted `secrets.yaml` can.
-
-## Spotify (spicetify)
-
-Themed declaratively via the `spicetify-nix` flake input, configured in
-`hosts/common/spicetify.nix` (shared by all hosts): `tokyonight` theme
-plus the `shuffle`, `hidePodcasts` and `beautifulLyrics` extensions.
-Never install `pkgs.spotify` yourself — the module builds its own
-wrapped copy. Add extensions/themes by name in that file; the in-app
-marketplace is browse-only under this setup.
 
 ## Add a new machine
 
