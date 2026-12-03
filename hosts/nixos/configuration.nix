@@ -46,6 +46,9 @@
     kdePackages.qtstyleplugin-kvantum # Kvantum Manager (kvantummanager)
     thunderbird
     vscode
+    # Nightly build, wrapped from the upstream AppImage (nixpkgs only has stable).
+    # Bump with scripts/update-t3code-nightly.sh.
+    (callPackage ../../pkgs/t3code-nightly.nix { })
   ];
 
   # Alpaca here rather than in ../common/flatpak.nix groups, so it is
