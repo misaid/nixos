@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Demo fake: prints what a switch looks like. Nothing is built or activated.
+p() { printf '%s\n' "$1"; sleep "${2:-0.08}"; }
+p "building the system configuration..." 0.6
+p "evaluating derivation 'path:/etc/nixos#nixosConfigurations.vmware.config.system.build.toplevel'" 0.9
+p "these 214 derivations will be built:" 0.3
+p "these 1,092 paths will be fetched (1.8 GiB download, 6.4 GiB unpacked):" 0.5
+for n in glibc-2.40 gcc-14.2.0-lib hyprland-0.51.0 caelestia-shell-1.0 neovim-0.11.4 nvf-plugins \
+  tmux-3.5a zsh-5.9 ghostty-1.2.0 mesa-25.1 pipewire-1.4 firefox-143 home-manager-files \
+  systemd-257.9 linux-6.16.4 nixos-system-vmware-26.05; do
+  p "copying path '/nix/store/$(head -c 24 /dev/urandom | base32 | tr -d '=' | tr 'A-Z' 'a-z' | head -c 32)-$n'..." 0.12
+done
+p "building '/nix/store/q7z3k1m5y8w2n6x4v9r0c3b1a5d7f2h8-nixos-system-vmware-26.05.drv'..." 1
+p "activating the configuration..." 0.5
+p "setting up /etc..." 0.4
+p "reloading user units for nixmo..." 0.4
+p "restarting sysinit-reactivation.target" 0.4
+p "the following new units were started: flatpak-managed-install.service" 0.6

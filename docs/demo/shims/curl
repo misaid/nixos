@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Demo fake: serve the local install.sh for nix.msaid.dev, pretend the cache is up.
+case "$*" in
+*nix.msaid.dev*)
+  out=""
+  while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
+  sleep 0.6
+  cp "$DEMO_ROOT/install.sh" "${out:-/dev/stdout}"
+  ;;
+*cache.nixos.org*) sleep 1 ;;
+*) exec /usr/bin/curl "$@" ;;
+esac

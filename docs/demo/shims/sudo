@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Demo fake: the namespace is already root.
+while [ "${1:0:1}" = - ]; do shift; done
+exec "$@"

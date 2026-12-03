@@ -31,8 +31,9 @@ sudo bash /tmp/install.sh
 
 ### Worth knowing
 
-- **One table lists the hosts.** Hostname and username come from the `hosts`
-  table in `flake.nix`, so nothing is set twice.
+- **One table lists the hosts.** The hostname comes from the `hosts` table in
+  `flake.nix`. The table's `username` is only a default: the installer asks
+  for the login name and uses whatever you enter.
 - **Dotfiles live in their own repo.** By default `~/.config`
   links into a checkout at `~/dotfiles`, so editing a config edits git. A host
   can opt out and get a pinned read-only copy instead.
@@ -76,6 +77,10 @@ sudo bash /tmp/install.sh
 ## Install on a new machine
 
 One-shot (does every step below, with checks):
+
+![The installer, simulated: banner, prompts, review table, build](docs/images/demo.gif)
+
+_Simulated run: the real `install.sh`, with a fake `nixos-rebuild` and hardware scan around it (`docs/demo/`; re-record with `vhs docs/demo/demo.tape`)._
 
 ```bash
 curl -L -o /tmp/install.sh https://nix.msaid.dev
@@ -123,9 +128,9 @@ nix-shell -p git --run "sudo nixos-rebuild switch --flake /etc/nixos#<name>"
 
 # 7. Set the login password — usually unnecessary: a password set in the
 #    graphical installer survives the rebuild, and install.sh skips this
-#    automatically when one exists. Only needed if the flake-table user
-#    is brand new (no password yet):
-sudo passwd nixmo   # replace nixmo with your hosts-table username
+#    automatically when one exists. Only needed if the login user is
+#    brand new (no password yet):
+sudo passwd nixmo   # replace nixmo with your login username
 ```
 
 ## Everyday use (run from /etc/nixos)
@@ -242,8 +247,11 @@ age key never enters git; the encrypted `secrets.yaml` can.
    never copy one from another machine).
 2. Add one entry to the `hosts` table in `flake.nix`:
    `<name> = { system = "x86_64-linux"; username = "<login-user>"; };`
-   (or `"aarch64-linux"` for ARM). Use the SAME username you create in
-   the graphical installer, or that installer user lingers unmanaged.
+   (or `"aarch64-linux"` for ARM). `username` is the default login;
+   `install.sh` asks for the real one and stores it in the gitignored
+   `hosts/<name>/username.nix`. Doing it by hand: put `"yourname"` in that
+   file and `git add -f` it. Use the name you create in the graphical
+   installer, or that installer user lingers unmanaged.
 3. The hostname is set automatically from the table key — don't set
    `networking.hostName` in the host config.
 4. `sudo nixos-rebuild switch --flake .#<name>`.
@@ -257,9 +265,9 @@ age key never enters git; the encrypted `secrets.yaml` can.
   must match the machine it's on.
 - **Login loop / no password:** run `sudo passwd <your-username>`.
 - **Stray installer-made user:** if the username you created in the
-  graphical installer differs from the flake table's `username`, the
-  installer one lingers unmanaged (wrong shell, no Home Manager). Either
-  match the table to it, or remove it with `sudo userdel -r <name>`.
+  graphical installer differs from the one you gave `install.sh`, the
+  installer one lingers unmanaged (wrong shell, no Home Manager). Re-run
+  `install.sh` with the right name, or remove it with `sudo userdel -r <name>`.
 - **Flake input errors after months away:** `nix flake update`, then rebuild.
 - **`hardware-configuration.nix` invisible to the flake:** covered by
   manual install step 5 (`git add -f`, never commit). If a rebuild ever complains

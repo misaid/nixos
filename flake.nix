@@ -44,8 +44,7 @@
     # Add a machine here: <host directory> = { system arch, login user }.
     # The directory must contain configuration.nix (plus home.nix and a
     # locally generated hardware-configuration.nix, which is gitignored).
-    # Use the SAME username you create in the graphical installer — otherwise
-    # the installer-made user lingers as an unmanaged leftover next to it.
+    # `username` is the default login; install.sh can override it per machine.
     hosts = {
       vmware = {
         system = "x86_64-linux";
@@ -66,11 +65,17 @@
       inputs.sops-nix.nixosModules.sops
     ];
 
+    # `username` in the table is the default login. install.sh writes the name
+    # entered on the machine to hosts/<name>/username.nix (gitignored) to override it.
     mkHost = hostname: { system, username }:
+      let
+        userFile = ./hosts/${hostname}/username.nix;
+        login = if builtins.pathExists userFile then import userFile else username;
+      in
       nixpkgs.lib.nixosSystem {
         inherit system;
 
-        specialArgs = { inherit inputs system hostname username; };
+        specialArgs = { inherit inputs system hostname; username = login; };
 
         modules = commonModules ++ [
           ./hosts/${hostname}/configuration.nix

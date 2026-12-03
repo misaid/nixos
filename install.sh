@@ -1,48 +1,70 @@
 #!/usr/bin/env bash
 # Fresh-machine installer for this flake. Run on the target machine:
-#   sudo curl -o /tmp/install.sh https://raw.githubusercontent.com/misaid/nixos/main/install.sh
+#   curl -L -o /tmp/install.sh https://nix.msaid.dev
 #   sudo bash /tmp/install.sh [hostname] [username]
-# With no arguments it asks (host list, username, confirmation) using gum
-# (Charm), which it bootstraps through nix-shell. Pass both arguments, or run
-# without a TTY, for a fully non-interactive install.
+# With no arguments it asks (host, username, Flatpak groups, confirmation) using
+# gum (Charm), which it bootstraps through nix-shell together with git and
+# nix-output-monitor. Pass both arguments, or run without a TTY, for a fully
+# non-interactive install.
 #
 # This only bootstraps. Dotfiles, Flatpaks, nvim/tmux/zsh and secrets are all
 # declarative and applied by the rebuild itself (Flatpaks install afterwards
 # via a systemd service and need network).
 # Branch: main by default; override with NIXOS_BRANCH=<branch>.
 # Flatpak groups: asked interactively, or FLATPAK_GROUPS=essentials,extras|none.
+# Regenerate an existing hardware config with REGEN_HW=1.
 set -euo pipefail
 
 REPO="https://github.com/misaid/nixos"
 BRANCH="${NIXOS_BRANCH:-main}"
 DEST="/etc/nixos"
 
-if [ "$EUID" -ne 0 ]; then exec sudo bash "$0" "$@"; fi
+if [ "$EUID" -ne 0 ]; then
+  exec sudo --preserve-env=NIXOS_BRANCH,FLATPAK_GROUPS,REGEN_HW bash "$0" "$@"
+fi
 
 # Bootstrap gum + git only if either is missing; the guard prevents re-exec loops.
+# nix-output-monitor (nom) rides along for a nicer build view but stays optional.
 if [ -z "${NIXOS_INSTALL_BOOTSTRAPPED:-}" ] && ! { command -v gum >/dev/null && command -v git >/dev/null; }; then
   export NIXOS_INSTALL_BOOTSTRAPPED=1
   args=""
   for a in "$@"; do args+=" $(printf '%q' "$a")"; done
-  exec nix-shell -p gum git --run "bash $(printf '%q' "$0")$args"
+  exec nix-shell -p gum git nix-output-monitor --run "bash $(printf '%q' "$0")$args"
 fi
 
 INTERACTIVE=0
 [ -t 0 ] && [ -t 1 ] && INTERACTIVE=1
+# gum drops colour when its output is captured with $(...); force it on a terminal.
+[ "$INTERACTIVE" = 1 ] && export CLICOLOR_FORCE=1
 
-# Theme (Catppuccin-ish). Exported so every gum subcommand picks it up.
-export GUM_CHOOSE_CURSOR_FOREGROUND="212" GUM_CHOOSE_SELECTED_FOREGROUND="212"
-export GUM_CONFIRM_SELECTED_BACKGROUND="212"
-export GUM_INPUT_CURSOR_FOREGROUND="212" GUM_INPUT_PROMPT_FOREGROUND="212"
-export GUM_SPIN_SPINNER_FOREGROUND="212"
+# NixOS brand blues (light, deep). Exported so every gum subcommand picks them up.
+LIGHT="#7EBAE4"
+DEEP="#5277C3"
+export GUM_CHOOSE_CURSOR_FOREGROUND="$LIGHT" GUM_CHOOSE_SELECTED_FOREGROUND="$LIGHT"
+export GUM_CHOOSE_HEADER_FOREGROUND="$DEEP"
+export GUM_CONFIRM_SELECTED_BACKGROUND="$DEEP" GUM_CONFIRM_SELECTED_FOREGROUND="#FFFFFF"
+export GUM_INPUT_CURSOR_FOREGROUND="$LIGHT" GUM_INPUT_PROMPT_FOREGROUND="$LIGHT"
+export GUM_SPIN_SPINNER_FOREGROUND="$LIGHT"
 
-step() { gum style --foreground 212 --bold "▸ $*"; }
+STEP=0
+TOTAL=7
+START=$SECONDS
+
+phase() {
+  STEP=$((STEP + 1))
+  printf '\n'
+  gum style --foreground "$LIGHT" --bold "[$STEP/$TOTAL] $*"
+}
+ask() { gum style --foreground "$DEEP" --bold "  ? $*"; }
 ok() { gum style --foreground 114 "  ✓ $*"; }
 info() { gum style --foreground 245 "  $*"; }
+warn() { gum style --foreground 214 "  ! $*"; }
 die() {
   gum style --foreground 203 --bold "  ✗ $*" >&2
   exit 1
 }
+trap 'printf "\n"; warn "Interrupted. Nothing was switched."; exit 130' INT
+
 # Run a short command behind a spinner; show its output only if it fails.
 spin() {
   local title="$1"
@@ -64,55 +86,120 @@ spin() {
   ok "$title"
 }
 
-gum style --border rounded --border-foreground 212 --padding "1 3" --margin "1 0" \
-  "$(gum style --bold --foreground 212 'NixOS install')" \
-  "$(gum style --foreground 245 "$REPO ($BRANCH)")"
+# Linear blend LIGHT -> DEEP, row i of n.
+gradient() {
+  local i=$1 n=$2
+  printf '#%02X%02X%02X' \
+    $((0x7E + (0x52 - 0x7E) * i / (n - 1))) \
+    $((0xBA + (0x77 - 0xBA) * i / (n - 1))) \
+    $((0xE4 + (0xC3 - 0xE4) * i / (n - 1)))
+}
 
-# 0. UEFI required (the shared base uses systemd-boot).
-[ -d /sys/firmware/efi ] || die "Booted in BIOS mode. Enable UEFI firmware and reboot."
-ok "UEFI firmware detected"
+banner() {
+  local text
+  text="$(gum style --bold --foreground "$LIGHT" 'NixOS')
+$(gum style --foreground 245 'installer')
 
-# 1. Back up the stock config (holds the generated hardware-configuration.nix).
-if [ -d "$DEST" ] && [ ! -e "$DEST/.git" ]; then
-  mv "$DEST" /etc/nixos.bak
-  ok "Backed up stock config to /etc/nixos.bak"
+$(gum style --foreground "$DEEP" "$REPO")
+$(gum style --foreground 245 "branch $BRANCH")"
+  # The Linux virtual console has no braille glyphs; skip the art there.
+  if [ "${TERM:-}" = linux ] || ! locale charmap 2>/dev/null | grep -qi 'utf-\?8'; then
+    gum style --border rounded --border-foreground "$DEEP" --padding "1 3" --margin "1 0" "$text"
+    return
+  fi
+  local art="" line i=0 rows=12
+  while IFS= read -r line; do
+    art+="$(gum style --foreground "$(gradient "$i" "$rows")" "$line")"$'\n'
+    i=$((i + 1))
+  done <<'SNOWFLAKE'
+⠀⠀⠀⠀⠀⠀⢴⣿⣿⡄⠀⠀⠀⢻⣿⣿⣄⠀⢠⣾⣿⡆⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠈⢻⣿⣿⣄⠀⠀⠀⠻⣿⣿⣦⣿⣿⡟⠁⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⢀⣶⣶⣶⣶⣿⣿⣿⣶⣶⣶⣶⡽⣿⣿⣿⠟⠀⠀⠀⣠⡀⠀⠀⠀
+⠀⠀⠀⠚⠛⠛⠛⢛⣛⣛⣛⠛⠛⠛⠛⠛⠚⣿⣿⣧⡀⠀⣰⣿⣷⡄⠀⠀
+⠀⠀⠀⠀⠀⠀⢀⣾⣿⡿⠃⠀⠀⠀⠀⠀⠀⠘⢿⣿⡷⣴⣿⣿⠏⠀⠀⠀
+⣠⣶⣶⣶⣶⣶⣿⣿⡿⠁⠀⠀⠀⠀⠀⠀⠀⠀⠈⢿⣽⣿⣿⣿⣶⣶⣶⣆
+⠙⠿⠿⠿⣿⣿⣿⣟⣷⡀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣾⣿⣿⠿⠿⠿⠿⠿⠏
+⠀⠀⠀⣰⣿⣿⠟⢾⣿⣷⡄⠀⠀⠀⠀⠀⠀⢠⣾⣿⡿⠁⠀⠀⠀⠀⠀⠀
+⠀⠀⠘⢿⣿⠏⠀⠈⢿⣿⣿⣤⣤⣤⣤⣤⣤⣭⣭⣭⣥⣤⣤⣤⡤⠀⠀⠀
+⠀⠀⠀⠈⠃⠀⠀⠀⣼⣿⣿⣿⣞⠿⠿⠿⠿⣿⣿⣿⠿⠿⠿⠿⠁⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⢀⣼⣿⣿⠻⣿⣿⣦⠀⠀⠀⠙⣿⣿⣧⡀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠺⣿⣿⠃⠀⠹⣿⣿⣧⡀⠀⠀⠘⢿⣿⠇⠀⠀⠀⠀⠀⠀
+SNOWFLAKE
+  gum join --horizontal --align center \
+    "${art%$'\n'}" \
+    "$(gum style --padding "0 3" "$text")"
+}
+
+if [ "$INTERACTIVE" = 1 ]; then
+  clear
+  gum style --margin "1 2" "$(banner)"
+else
+  gum style --bold --foreground "$LIGHT" "NixOS installer  ($REPO, branch $BRANCH)"
 fi
 
-# 2. Clone.
+# 1. System checks: UEFI (the shared base uses systemd-boot), network, disk.
+phase "Checking this machine"
+[ -d /sys/firmware/efi ] || die "Booted in BIOS mode. Enable UEFI firmware and reboot."
+ok "UEFI firmware"
+spin "Reaching cache.nixos.org" curl -fsS -m 10 -I https://cache.nixos.org/nix-cache-info ||
+  die "No network. The build downloads everything from the NixOS cache."
+AVAIL_GB=$(df -BG --output=avail "$(dirname "$DEST")" | tail -n1 | tr -dc '0-9')
+if [ "${AVAIL_GB:-0}" -lt 15 ]; then
+  warn "Only ${AVAIL_GB:-?} GiB free; a first build wants 15 GiB or more."
+else
+  ok "${AVAIL_GB} GiB free"
+fi
+
+# 2. Back up the stock config (holds the generated hardware-configuration.nix), clone.
+phase "Fetching the config"
+if [ -d "$DEST" ] && [ ! -e "$DEST/.git" ]; then
+  mv "$DEST" "$DEST.bak"
+  ok "Backed up stock config to $DEST.bak"
+fi
 if [ ! -e "$DEST/.git" ]; then
   spin "Cloning $REPO" git clone -b "$BRANCH" "$REPO" "$DEST"
+else
+  info "Using the existing checkout in $DEST."
 fi
 cd "$DEST"
 
-# 3. Pick the host from the real host directories.
+# 3. Host, username, hardware config.
+phase "Setting up this machine"
 mapfile -t AVAILABLE < <(find hosts -maxdepth 2 -name configuration.nix -printf '%h\n' | sed 's|^hosts/||' | grep -vx common | sort)
 HOST="${1:-}"
 if [ -z "$HOST" ]; then
   [ "$INTERACTIVE" = 1 ] || die "usage: install.sh <hostname> [username]  (hosts: ${AVAILABLE[*]})"
-  step "Which machine is this?"
+  ask "Which machine is this?"
   HOST=$(gum choose --header "Host" "${AVAILABLE[@]}")
 fi
 [ -f "hosts/$HOST/configuration.nix" ] || die "Unknown host '$HOST'. Available: ${AVAILABLE[*]}"
 ok "Host: $HOST"
 
-# 4. Username must match the flake's hosts table (and the installer user).
+# The login name is whatever you enter here. flake.nix has a default per host;
+# a different answer is stored in hosts/<host>/username.nix (gitignored, staged
+# like the hardware config) and the flake uses that instead.
 FLAKE_USER=$(sed -n "/^ *$HOST *= *{/,/};/s/.*username *= *\"\([^\"]*\)\".*/\1/p" flake.nix | head -n1)
-USERNAME="${2:-${FLAKE_USER:-nixmo}}"
+UF="hosts/$HOST/username.nix"
+CURRENT="$FLAKE_USER"
+[ -s "$UF" ] && CURRENT=$(tr -d '" \n' <"$UF")
+USERNAME="${2:-${CURRENT:-nixmo}}"
 if [ -z "${2:-}" ] && [ "$INTERACTIVE" = 1 ]; then
-  step "Username (must match the flake and the user you created in the installer)"
+  ask "Login username (the account you created in the installer)"
   USERNAME=$(gum input --value "$USERNAME" --placeholder "username")
 fi
 [ -n "$USERNAME" ] || die "Empty username."
-if [ -n "$FLAKE_USER" ] && [ "$USERNAME" != "$FLAKE_USER" ]; then
-  gum style --foreground 214 "  ! flake.nix says '$FLAKE_USER' for $HOST but you chose '$USERNAME'."
-  gum style --foreground 214 "    Edit the hosts table in flake.nix first, or Home Manager will target a different user."
-  if [ "$INTERACTIVE" = 1 ]; then
-    gum confirm "Continue anyway?" || exit 1
-  fi
+[[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "Invalid username '$USERNAME' (lowercase letters, digits, _ and -)."
+if [ "$USERNAME" != "$FLAKE_USER" ]; then
+  printf '"%s"\n' "$USERNAME" >"$UF"
+  git add -f "$UF"
+  ok "User: $USERNAME (flake default is '$FLAKE_USER')"
+else
+  rm -f "$UF"
+  git rm -q --cached -f --ignore-unmatch "$UF"
+  ok "User: $USERNAME"
 fi
-ok "User: $USERNAME"
 
-# 5. This machine's hardware config (gitignored: UUIDs differ per install).
+# This machine's hardware config (gitignored: UUIDs differ per install).
 HW="hosts/$HOST/hardware-configuration.nix"
 if [ -s "$HW" ] && [ "${REGEN_HW:-0}" != 1 ]; then
   info "Keeping existing $HW (REGEN_HW=1 to regenerate)."
@@ -121,25 +208,26 @@ else
   ok "Generated $HW"
 fi
 
-# 6. Sanity check: the ESP must be mounted at /boot.
+# The ESP must be mounted at /boot.
 grep -q 'fileSystems."/boot"' "$HW" || die "No /boot ESP in the hardware config — reinstall with UEFI enabled."
 
-# 7. Stage it so the flake can see it. Flakes only evaluate git-tracked
-#    files — but NEVER commit this file (it would publish your disk UUIDs).
+# Stage it so the flake can see it. Flakes only evaluate git-tracked files,
+# but NEVER commit this file (it would publish your disk UUIDs).
 git add -f "$HW"
 
-# 7b. Flatpak apps: yes/no, then which groups. The choice is stored per host in
-#     a gitignored file that flatpak.nix reads (staged like the hardware config).
-#     Non-interactive: FLATPAK_GROUPS="essentials,extras" or "none"; default all.
+# 4. Flatpak apps: yes/no, then which groups. The choice is stored per host in
+#    a gitignored file that flatpak.nix reads (staged like the hardware config).
+#    Non-interactive: FLATPAK_GROUPS="essentials,extras" or "none"; default all.
+phase "Choosing Flatpak apps"
 FP="hosts/$HOST/flatpak-groups.nix"
 if [ -s "$FP" ] && [ -z "${FLATPAK_GROUPS:-}" ]; then
   info "Keeping existing $FP (set FLATPAK_GROUPS to change it)."
 else
   CHOSEN="${FLATPAK_GROUPS:-essentials,extras}"
   if [ -z "${FLATPAK_GROUPS:-}" ] && [ "$INTERACTIVE" = 1 ]; then
-    step "Install Flatpak apps?"
+    ask "Install Flatpak apps?"
     if gum confirm "Install Flatpak apps?"; then
-      step "Which groups? (space to select, enter to confirm)"
+      ask "Which groups? (x to toggle, enter to confirm)"
       CHOSEN=$(gum choose --no-limit --header "Groups" \
         --selected "essentials,extras" \
         "essentials" "extras" | paste -sd, -) || CHOSEN=""
@@ -157,34 +245,63 @@ else
     done
     printf ']\n'
   } >"$FP"
-  ok "Flatpaks: ${CHOSEN:-none}"
 fi
 git add -f "$FP"
+FP_LABEL=$(tr -d '[]"' <"$FP" | xargs)
+FP_LABEL="${FP_LABEL// / + }"
+ok "Flatpaks: ${FP_LABEL:-none}"
 
-# 8. Confirm, then build and switch.
+# 5. Review, then confirm.
+phase "Review"
+printf '%s\n' \
+  "Host|$HOST" \
+  "User|$USERNAME" \
+  "Branch|$BRANCH" \
+  "Flatpaks|${FP_LABEL:-none}" \
+  "Free disk|${AVAIL_GB:-?} GiB" \
+  "Command|nixos-rebuild switch --flake $DEST#$HOST" |
+  gum table --print --separator "|" --columns "Setting,Value" --widths 11,52 \
+    --border rounded --border.foreground "$DEEP"
 if [ "$INTERACTIVE" = 1 ]; then
-  gum style --margin "1 0" --foreground 245 "About to run: nixos-rebuild switch --flake $DEST#$HOST"
+  printf '\n'
   gum confirm "Build and switch now?" || {
     info "Aborted. Nothing was switched."
     exit 0
   }
 fi
-step "Building $HOST (this takes a while; output below)"
-nixos-rebuild switch --flake "$DEST#$HOST" || die "nixos-rebuild failed. Fix the error above and re-run."
+
+# 6. Build and switch. nom (nix-output-monitor) draws the build tree when it is
+#    available and we have a terminal; otherwise plain nixos-rebuild output.
+phase "Building $HOST"
+info "This takes a while: it downloads and builds the whole system."
+BUILD=(nixos-rebuild switch --flake "$DEST#$HOST")
+if [ "$INTERACTIVE" = 1 ] && command -v nom >/dev/null 2>&1; then
+  "${BUILD[@]}" --log-format internal-json -v |& nom --json ||
+    die "nixos-rebuild failed. Fix the error above and re-run."
+else
+  "${BUILD[@]}" || die "nixos-rebuild failed. Fix the error above and re-run."
+fi
 ok "System switched"
 
-# 9. Login password — only if the user has none yet. A password set in the
+# 7. Login password, only if the user has none yet. A password set in the
 #    graphical installer survives the rebuild (mutableUsers keeps /etc/shadow).
+phase "Finishing up"
 if passwd --status "$USERNAME" 2>/dev/null | grep -q " P "; then
-  ok "User $USERNAME already has a password — keeping it."
+  ok "User $USERNAME already has a password, keeping it."
 else
-  step "Set a login password for $USERNAME"
+  ask "Set a login password for $USERNAME"
   passwd "$USERNAME"
 fi
 
-gum style --border double --border-foreground 114 --padding "1 3" --margin "1 0" \
-  "$(gum style --bold --foreground 114 'Done')" \
-  "Reboot and pick the newest generation." \
-  "Remove /etc/nixos.bak when you're happy." \
-  "Flatpaks install in the background:" \
-  "  journalctl -u flatpak-managed-install"
+ELAPSED=$((SECONDS - START))
+printf '\n'
+gum style --bold --foreground 114 "✓ Installed in $((ELAPSED / 60))m $((ELAPSED % 60))s"
+gum style --border double --border-foreground 114 --padding "1 3" --margin "0 0 1 0" \
+  "1. Reboot and pick the newest generation." \
+  "2. Remove $DEST.bak when you're happy." \
+  "3. Flatpaks install in the background:" \
+  "     journalctl -u flatpak-managed-install"
+
+if [ "$INTERACTIVE" = 1 ] && gum confirm --default=false "Reboot now?"; then
+  systemctl reboot
+fi

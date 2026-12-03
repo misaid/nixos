@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Demo fake: clone from the local checkout instead of GitHub.
+if [ "${1:-}" = clone ]; then
+  args=()
+  for a in "$@"; do
+    [ "$a" = "https://github.com/misaid/nixos" ] && a="$DEMO_ROOT"
+    args+=("$a")
+  done
+  sleep 1.5
+  exec /usr/bin/git -c safe.directory='*' "${args[@]}"
+fi
+exec /usr/bin/git -c safe.directory='*' "$@"

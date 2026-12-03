@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Demo fake: a roomy disk, so the installer's space check passes.
+case "$*" in
+*--output=avail*) printf 'Avail\n  212G\n' ;;
+*) exec /usr/bin/df "$@" ;;
+esac
