@@ -1,40 +1,54 @@
 # Declarative Flatpaks via nix-flatpak (module added in flake.nix).
-# The set below is authoritative: anything installed by hand and not listed
-# here is removed on the next rebuild (uninstallUnmanaged). Installs run in a
-# systemd service after activation, so the first switch needs network.
-_:
+# Apps are grouped; which groups a machine gets is chosen by install.sh and
+# stored in hosts/<host>/flatpak-groups.nix (gitignored, e.g. [ "essentials" ]).
+# Without that file every group is installed. The selected set is
+# authoritative: anything installed by hand and not in it is removed on the
+# next rebuild (uninstallUnmanaged). Installs run in a systemd service after
+# activation, so the first switch needs network.
+{ hostname, ... }:
 
-{
-  services.flatpak = {
-    enable = true;
-    uninstallUnmanaged = true;
-    update.onActivation = false; # updates are explicit: `fu` alias / flatpak update
-
-    packages = [
+let
+  groups = {
+    essentials = [
       "app.zen_browser.zen"
       "com.discordapp.Discord"
-      "com.github.johnfactotum.Foliate"
       "com.github.tchx84.Flatseal"
+      "io.missioncenter.MissionCenter"
+      "it.mijorus.gearlever"
+      "md.obsidian.Obsidian"
+      "org.gnome.Calculator"
+      "org.gnome.Snapshot"
+      "org.gnome.TextEditor"
+      "org.gnome.Weather"
+    ];
+    extras = [
+      "com.usebottles.bottles"
+      "com.github.johnfactotum.Foliate"
       "com.github.wwmm.easyeffects"
       "com.obsproject.Studio"
       "com.rafaelmardojai.Blanket"
       "com.stremio.Stremio"
-      "com.usebottles.bottles"
       "io.github.hrkfdn.ncspot"
-      "io.missioncenter.MissionCenter"
-      "it.mijorus.gearlever"
-      "md.obsidian.Obsidian"
       "org.equicord.equibop"
-      "org.gnome.Calculator"
-      "org.gnome.Snapshot"
       "org.gnome.SoundRecorder"
-      "org.gnome.TextEditor"
-      "org.gnome.Weather"
       "org.prismlauncher.PrismLauncher"
       "org.telegram.desktop"
       "org.vinegarhq.Sober"
       "page.codeberg.libre_menu_editor.LibreMenuEditor"
       "us.zoom.Zoom"
     ];
+  };
+
+  selectionFile = ../${hostname}/flatpak-groups.nix;
+  selected =
+    if builtins.pathExists selectionFile then import selectionFile else builtins.attrNames groups;
+in
+{
+  services.flatpak = {
+    enable = true;
+    uninstallUnmanaged = true;
+    update.onActivation = false; # updates are explicit: `fu` alias / flatpak update
+
+    packages = builtins.concatMap (g: groups.${g}) selected;
   };
 }

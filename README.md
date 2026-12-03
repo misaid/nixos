@@ -204,9 +204,15 @@ sudo nixos-rebuild switch --rollback
 
 ## Flatpaks (declarative)
 
-`hosts/common/flatpak.nix` (nix-flatpak) is the authoritative list.
-`uninstallUnmanaged = true`, so anything installed by hand and not listed is
-**removed on the next rebuild**. Add or drop an app id there and rebuild.
+`hosts/common/flatpak.nix` (nix-flatpak) holds the apps in two groups:
+`essentials` and `extras`. `install.sh` asks yes/no, then which
+groups, and stores the answer in `hosts/<host>/flatpak-groups.nix`
+(gitignored, like the hardware config). Non-interactively use
+`FLATPAK_GROUPS=essentials,extras` or `none`. With no such file, every group
+is installed.
+`uninstallUnmanaged = true`, so anything installed by hand and not in the
+selected groups is **removed on the next rebuild**. Add or drop an app id in
+`flatpak.nix` and rebuild.
 Installs run in a systemd service after activation (first run needs network):
 `journalctl -u flatpak-managed-install`. Updates are explicit
 (`flatpak upgrade`, alias `fu`).

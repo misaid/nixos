@@ -10,6 +10,7 @@
 # declarative and applied by the rebuild itself (Flatpaks install afterwards
 # via a systemd service and need network).
 # Branch: main by default; override with NIXOS_BRANCH=<branch>.
+# Flatpak groups: asked interactively, or FLATPAK_GROUPS=essentials,extras|none.
 set -euo pipefail
 
 REPO="https://github.com/misaid/nixos"
@@ -126,6 +127,39 @@ grep -q 'fileSystems."/boot"' "$HW" || die "No /boot ESP in the hardware config 
 # 7. Stage it so the flake can see it. Flakes only evaluate git-tracked
 #    files — but NEVER commit this file (it would publish your disk UUIDs).
 git add -f "$HW"
+
+# 7b. Flatpak apps: yes/no, then which groups. The choice is stored per host in
+#     a gitignored file that flatpak.nix reads (staged like the hardware config).
+#     Non-interactive: FLATPAK_GROUPS="essentials,extras" or "none"; default all.
+FP="hosts/$HOST/flatpak-groups.nix"
+if [ -s "$FP" ] && [ -z "${FLATPAK_GROUPS:-}" ]; then
+  info "Keeping existing $FP (set FLATPAK_GROUPS to change it)."
+else
+  CHOSEN="${FLATPAK_GROUPS:-essentials,extras}"
+  if [ -z "${FLATPAK_GROUPS:-}" ] && [ "$INTERACTIVE" = 1 ]; then
+    step "Install Flatpak apps?"
+    if gum confirm "Install Flatpak apps?"; then
+      step "Which groups? (space to select, enter to confirm)"
+      CHOSEN=$(gum choose --no-limit --header "Groups" \
+        --selected "essentials,extras" \
+        "essentials" "extras" | paste -sd, -) || CHOSEN=""
+    else
+      CHOSEN="none"
+    fi
+  fi
+  [ -n "$CHOSEN" ] || CHOSEN="none"
+  [ "$CHOSEN" = none ] && CHOSEN=""
+  {
+    printf '[ '
+    IFS=, read -ra GS <<<"$CHOSEN"
+    for g in "${GS[@]}"; do
+      case "$g" in essentials | extras) printf '"%s" ' "$g" ;; *) die "Unknown Flatpak group '$g' (essentials, extras, none)." ;; esac
+    done
+    printf ']\n'
+  } >"$FP"
+  ok "Flatpaks: ${CHOSEN:-none}"
+fi
+git add -f "$FP"
 
 # 8. Confirm, then build and switch.
 if [ "$INTERACTIVE" = 1 ]; then
