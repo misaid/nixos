@@ -1,6 +1,6 @@
 # Caelestia shell via its flake (not nixpkgs — the nixpkgs attr is too new
 # for pinned lockfiles to see). Provides the binary, CLI and a user
-# systemd unit. Your stowed caelestia/ config still supplies the dotfiles.
+# systemd unit. The dotfiles repo (dotfiles.nix) seeds ~/.config/caelestia.
 { inputs, ... }:
 
 {

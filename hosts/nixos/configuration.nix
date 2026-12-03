@@ -1,22 +1,14 @@
 # nixos host: physical machine (RTX 2070 + Ryzen 5 3600).
 # Shared base lives in ../common.
-{ config, pkgs, lib, inputs, username, ... }:
+{ config, lib, username, ... }:
 
 {
   imports = [
-    # Include the results of the hardware scan.
     ./hardware-configuration.nix
     ../common
   ];
 
-  home-manager = {
-    extraSpecialArgs = { inherit inputs username; };
-    useGlobalPkgs = true;
-    useUserPackages = true;
-    users = {
-      "${username}" = import ./home.nix;
-    };
-  };
+  home-manager.users.${username} = ./home.nix;
 
   # NVIDIA RTX 2070 (Turing): proprietary driver with modesetting for
   # Wayland/Hyprland. open = false is the battle-tested pick here;
@@ -44,23 +36,4 @@
 
   # Frame-rate friendly gaming helper (run games with gamemoderun).
   programs.gamemode.enable = true;
-
-  # Some programs need SUID wrappers, can be configured further or are
-  # started in user sessions.
-  # programs.mtr.enable = true;
-  # programs.gnupg.agent = {
-  #   enable = true;
-  #   enableSSHSupport = true;
-  # };
-
-  # List services that you want to enable:
-
-  # Enable the OpenSSH daemon.
-  # services.openssh.enable = true;
-
-  # Open ports in the firewall.
-  # networking.firewall.allowedTCPPorts = [ ... ];
-  # networking.firewall.allowedUDPPorts = [ ... ];
-  # Or disable the firewall altogether.
-  # networking.firewall.enable = false;
 }

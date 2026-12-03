@@ -3,7 +3,7 @@
 # builds and installs its own wrapped copy.
 # NOTE: marketplace browsing works, but installing from it does not work
 # with this flake — declare extensions/themes here instead.
-{ config, pkgs, inputs, ... }:
+{ pkgs, inputs, ... }:
 
 {
   imports = [ inputs.spicetify-nix.homeManagerModules.spicetify ];

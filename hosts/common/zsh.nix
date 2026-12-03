@@ -1,4 +1,4 @@
-{ config, pkgs, ... }:
+{ pkgs, ... }:
 
 {
   programs.zsh = {
@@ -11,8 +11,7 @@
       enable = true;
 
       # Powerlevel10k loads as the omz theme so exactly one prompt framework
-      # is active. (Previously omz fell back to robbyrussell, which loaded
-      # alongside p10k from promptInit below and fought it.)
+      # is active.
       theme = "powerlevel10k";
       custom = "${pkgs.zsh-powerlevel10k}/share/zsh-powerlevel10k";
 
@@ -65,7 +64,9 @@
 
       export EDITOR="nvim"
       export HISTFILE="$HOME/.zsh_history"
-      export OPENAI_API_KEY=""
+
+      # sops-nix secret (see secrets.nix); absent until secrets/secrets.yaml exists.
+      [ -r /run/secrets/anthropic_api_key ] && export ANTHROPIC_API_KEY="$(< /run/secrets/anthropic_api_key)"
 
       HISTSIZE=10000
       SAVEHIST=10000
@@ -83,14 +84,7 @@
   };
 
   environment.etc."powerlevel10k/p10k.zsh".source = ./p10k/.p10k.zsh;
-  environment.systemPackages = with pkgs; [
-    fastfetch
-  ];
 
   users.defaultUserShell = pkgs.zsh;
   environment.shells = [ pkgs.zsh ]; # https://wiki.nixos.org/wiki/Zsh#GDM_does_not_show_user_when_zsh_is_the_default_shell
-  environment.loginShellInit = ''
-    # equivalent to .profile
-    # https://search.nixos.org/options?show=environment.loginShellInit
-  '';
 }

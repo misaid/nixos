@@ -1,0 +1,34 @@
+name: check
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@main
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+      - name: Lint
+        run: |
+          nix run nixpkgs#statix -- check .
+          nix run nixpkgs#deadnix -- --fail .
+      # hardware-configuration.nix is gitignored per machine; stub it so the
+      # host configs can evaluate and build in CI.
+      - name: Stub hardware configs
+        run: |
+          for d in hosts/*/; do
+            [ -f "$d/configuration.nix" ] || continue
+            cat > "$d/hardware-configuration.nix" <<'EOF'
+          { ... }: {
+            fileSystems."/" = { device = "/dev/disk/by-label/nixos"; fsType = "ext4"; };
+            fileSystems."/boot" = { device = "/dev/disk/by-label/BOOT"; fsType = "vfat"; };
+            nixpkgs.hostPlatform = "x86_64-linux";
+          }
+          EOF
+            git add -f "$d/hardware-configuration.nix"
+          done
+      - run: nix flake check --no-build
+      - name: Build hosts
+        run: |
+          for h in vmware nixos; do
+            nix build ".#nixosConfigurations.$h.config.system.build.toplevel" --no-link
+          done

@@ -1,25 +1,43 @@
 # Shared base for all hosts. Machine-specific bits (hardware, desktop
 # extras, extra packages) stay in hosts/<name>/configuration.nix.
 # Hostname and username come from the flake's hosts table via specialArgs.
-{ config, pkgs, hostname, username, ... }:
+{ pkgs, inputs, hostname, username, ... }:
 
 {
   imports = [
-    ./nvf-configuration.nix
+    ./nvf
     ./zsh.nix
+    ./flatpak.nix
+    ./secrets.nix
   ];
+
+  # Home Manager wiring shared by every host. Hosts add their own deltas
+  # with `home-manager.users.${username} = ./home.nix;` (definitions merge).
+  home-manager = {
+    extraSpecialArgs = { inherit inputs username; };
+    useGlobalPkgs = true;
+    useUserPackages = true;
+    # A file already in the way is moved aside (.hm-bak) instead of aborting activation.
+    backupFileExtension = "hm-bak";
+    users.${username} = ./home.nix;
+  };
 
   networking.hostName = hostname;
 
   # Bootloader (UEFI systemd-boot). All hosts are UEFI installs.
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
+  # Every generation stores a kernel/initrd on the ESP; cap it.
+  boot.loader.systemd-boot.configurationLimit = 10;
 
   nix.settings.experimental-features = [
     "nix-command"
     "flakes"
   ];
   nix.settings.auto-optimise-store = true;
+  # Make `nix shell nixpkgs#x` / <nixpkgs> use the same pin as the system.
+  nix.registry.nixpkgs.flake = inputs.nixpkgs;
+  nix.nixPath = [ "nixpkgs=${inputs.nixpkgs}" ];
   nix.gc = {
     automatic = true;
     dates = "weekly";
@@ -64,9 +82,6 @@
     pulse.enable = true;
   };
 
-  # Enable Flatpak
-  services.flatpak.enable = true;
-
   programs.hyprland = {
     enable = true;
     # REQUIRED: autostart.lua uses `uwsm app -- ...` everywhere, which only
@@ -92,14 +107,14 @@
 
   hardware.graphics.enable = true;
 
+  # Run unpatched dynamic binaries (Prisma engines, Playwright browsers, ...).
+  programs.nix-ld.enable = true;
+
   # Fonts (registered with fontconfig — systemPackages would not register).
   fonts.packages = with pkgs; [ meslo-lgs-nf ];
 
-  # List packages installed in system profile. To search, run:
-  # $ nix search wget
   environment.systemPackages = with pkgs; [
     git
-    stow
     vim
     wget
     kitty
@@ -118,10 +133,8 @@
     cliphist
     clipse
     zsh-powerlevel10k
-    # NOTE: tmuxPlugins.* don't belong here — they're tmux plugin
-    # derivations, inert as system packages. To manage them declaratively,
-    # enable programs.tmux and list them under programs.tmux.plugins
-    # (kept out for now: tmux config is stowed from dotfiles).
+    fastfetch
+    # tmux config + plugins: Home Manager (./tmux.nix).
     foot
     gcc
     fzf
@@ -138,7 +151,7 @@
   # Allow unfree packages
   nixpkgs.config.allowUnfree = true;
 
-  # Define a user account. Don't forget to set a password with ‘passwd’.
+  # Login user; the name comes from the hosts table.
   users.users.${username} = {
     isNormalUser = true;
     description = "a";
@@ -147,10 +160,8 @@
       "networkmanager"
       "wheel"
     ];
-    packages = with pkgs; [
-      vim
-      # NOTE: no firefox here — programs.firefox above already installs it.
-    ];
+    # NOTE: no user `packages` — system-wide tools live in systemPackages,
+    # user tools in Home Manager (home.packages); firefox is programs.firefox.
   };
 
   # This value determines the NixOS release from which the default

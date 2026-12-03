@@ -1,20 +1,77 @@
-# nixos
+# NixOS
 
-Multi-host NixOS flake (Home Manager + nvf). Shared config lives in
-`hosts/common/`; each machine gets `hosts/<name>/`.
+<p align="center">
+  <img src="docs/images/banner.png" alt="NixOS config for my machines" width="100%">
+</p>
 
-> No installer ever asks you for a hostname here. The name you pass to
-> `nixos-rebuild switch --flake /etc/nixos#<name>` selects the config,
-> and the hostname is set automatically from that same `<name>`
-> (flake `hosts` table → `networking.hostName`). Pick an existing
-> `<name>` and you're done.
+<p align="center">
+  <a href="https://github.com/misaid/nixos/actions"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/misaid/nixos/check.yml?branch=main&label=CI"></a>
+  <img alt="NixOS" src="https://img.shields.io/badge/NixOS-unstable-5277C3">
+  <img alt="Flakes" src="https://img.shields.io/badge/flakes-yes-7EBAE4">
+</p>
+
+My NixOS flake. Every machine shares a base in `hosts/common/` and keeps only
+its differences in `hosts/<name>/`. Home Manager, Hyprland, Neovim (nvf), tmux,
+dotfiles, Flatpaks and secrets all come from this repo.
+
+On a fresh UEFI install:
+
+```bash
+curl -L -o /tmp/install.sh https://nix.msaid.dev
+sudo bash /tmp/install.sh
+```
+
+### At a glance
+
+| | |
+|---|---|
+| **Stack** | NixOS unstable, Home Manager, Hyprland with caelestia-shell, nvf, tmux, zsh, spicetify-nix, nix-flatpak, sops-nix, systemd-boot. |
+| **Hosts** | `vmware` (a VM) and `nixos` (the desktop). Adding one is a table entry plus a directory, see [Add a new machine](#add-a-new-machine). |
+| **Checks** | statix, deadnix and `nix flake check`, plus a build of every host in CI. |
+
+### Worth knowing
+
+- **One table lists the hosts.** Hostname and username come from the `hosts`
+  table in `flake.nix`, so nothing is set twice.
+- **Dotfiles live in their own repo.** By default `~/.config`
+  links into a checkout at `~/dotfiles`, so editing a config edits git. A host
+  can opt out and get a pinned read-only copy instead.
+- **The Flatpak list is the source of truth.** Anything installed by hand and
+  not listed is removed on the next rebuild.
+- **Secrets use sops-nix.** They do nothing until `secrets/secrets.yaml`
+  exists, so a fresh clone still builds.
+- **`hardware-configuration.nix` is never committed.** The installer generates
+  it per machine and stages it with `git add -f`.
+
+> **Heads up.** This is my own config, published for reference. Read `flake.nix`
+> and the modules before running it on a machine you care about, and note
+> `uninstallUnmanaged = true` for Flatpaks.
+
+## Contents
+
+- [Prerequisites](#prerequisites)
+- [Install on a new machine](#install-on-a-new-machine)
+- [Everyday use](#everyday-use-run-from-etcnixos)
+- [Web development (Node/npm)](#web-development-nodenpm)
+- [Dotfiles](#dotfiles-declarative)
+- [Flatpaks](#flatpaks-declarative)
+- [Secrets](#secrets-sops-nix)
+- [Spotify](#spotify-spicetify)
+- [Add a new machine](#add-a-new-machine)
+- [Troubleshooting](#troubleshooting)
+- [Layout & checks](#layout--checks)
+- [Credits](#credits)
+
+> The `<name>` in `nixos-rebuild switch --flake /etc/nixos#<name>` selects the
+> config, and the machine's hostname is set from the same name (flake `hosts`
+> table → `networking.hostName`).
 
 ## Prerequisites
 
 - NixOS installed from the installer ISO **in UEFI mode** with an EFI
   system partition mounted at `/boot` (the shared base uses
   systemd-boot; a BIOS/MBR install will not boot this config).
-- Network access (first build downloads nixpkgs, Home Manager, nvf).
+- Network access (the first build downloads the flake inputs, and the Flatpaks install afterwards).
 - 600MB+ ESP recommended — every generation stores a UKI/kernel there.
 
 ## Install on a new machine
@@ -22,9 +79,16 @@ Multi-host NixOS flake (Home Manager + nvf). Shared config lives in
 One-shot (does every step below, with checks):
 
 ```bash
-sudo curl -o /tmp/install.sh https://raw.githubusercontent.com/misaid/nixos/systemd-boot/install.sh
-sudo bash /tmp/install.sh <name>   # vmware for the VM, nixos for the physical box
+curl -L -o /tmp/install.sh https://nix.msaid.dev
+sudo bash /tmp/install.sh          # asks for host + username; or: ... <name> [username]
 ```
+
+`nix.msaid.dev` just redirects to `install.sh` on this repo's `main` branch
+(plus a plain info page for browsers), so there is nothing to keep in sync.
+The raw URL works too:
+`https://raw.githubusercontent.com/misaid/nixos/main/install.sh`.
+The script bootstraps `git` and `gum` itself via `nix-shell` if they are
+missing. Hosts are `vmware` (the VM) and `nixos` (the desktop).
 
 Manual equivalent:
 
@@ -34,7 +98,7 @@ Manual equivalent:
 sudo mv /etc/nixos /etc/nixos.bak
 
 # 2. Clone this repo (git isn't installed yet, so run it via nix-shell).
-nix-shell -p git --run "sudo git clone -b systemd-boot https://github.com/misaid/nixos /etc/nixos"
+nix-shell -p git --run "sudo git clone -b main https://github.com/misaid/nixos /etc/nixos"
 
 # 3. Generate this machine's hardware config. It is gitignored on purpose:
 #    disk UUIDs differ per install and a stale copy will not boot.
@@ -74,7 +138,7 @@ sudo nixos-rebuild switch --flake .#<name>
 # Dry-run first if you're unsure:
 sudo nixos-rebuild dry-build --flake .#<name>
 
-# Update all inputs (nixpkgs, home-manager, nvf) then rebuild:
+# Update all flake inputs, then rebuild:
 nix flake update
 sudo nixos-rebuild switch --flake .#<name>
 
@@ -93,54 +157,78 @@ sudo nixos-rebuild switch --rollback
 - **Never `npm install -g`** into the store. Need a global tool? Prefer the
   nix package; otherwise set `prefix=$HOME/.npm-global`.
 - **Per-project Node versions:** add a `flake.nix` + `.envrc` in the project
-  pinning e.g. `nodejs_22` and enter with `nix develop` (use `direnv` +
-  `nix-direnv` to auto-enter). No nvm needed.
+  pinning e.g. `nodejs_22` and enter with `nix develop`. `direnv` +
+  `nix-direnv` (not installed here) can auto-enter it. No nvm needed.
 - **`pnpm`/`yarn`:** same pattern — binary via nix, deps in the workspace.
 - **Downloaded binaries fail?** Prisma engines, Playwright browsers, etc.
-  die with "No such file or directory" (unpatched interpreter). Fix:
-  enable `programs.nix-ld` in `hosts/common`.
+  die with "No such file or directory" (unpatched interpreter).
+  `programs.nix-ld` is enabled in `hosts/common/default.nix`, so they run.
 - **Packaging a JS app as a Nix package** is a separate job for
   `dream2nix`/`npmlock2nix` — not daily dev, don't conflate them.
 
-## Dotfiles (stow sister repo)
+## Dotfiles (declarative)
 
-`install.sh` step 8 clones `github.com/misaid/dotfiles` to `~/dotfiles`
-and stows everything **except** `nvim`, `zsh`, `avante.nvim` and
-`spicetify` — those are owned by this flake (nvf / the omz module /
-spicetify-nix) and stowing them would fight it. The binaries backing the stowed configs live in
-`home.packages` on both hosts.
+`github.com/misaid/dotfiles` is a non-flake input, placed by Home Manager
+(`hosts/common/dotfiles.nix`). Not taken from it: `nvim`, `zsh`,
+`avante.nvim`, `spicetify` and `tmux` — the flake owns those (nvf / the omz
+module / spicetify-nix / `hosts/common/tmux.nix`).
 
-Notes:
+- **Static configs** (alacritty, cava, fastfetch, ghostty, hypr, hyprpanel,
+  jrnl, kitty, lazygit, mpv, neofetch, zathura, zed) have two modes:
+  - **Live** (the default, `my.dotfiles.live = "/home/<user>/dotfiles"`
+    in `hosts/common/home.nix`): `~/.config/<app>` links into that checkout, which is
+    cloned on activation if missing. Edit in place, then `git commit` in
+    `~/dotfiles`. No rebuild needed for edits. Not
+    reproducible from the flake alone. A brand-new top-level file in a
+    config dir appears after a rebuild only if it is a new *directory
+    entry* of an app that is linked per entry (alacritty, hypr on hosts with
+    an environment override); everything else is one directory link.
+  - **Store** (a host sets `my.dotfiles.live = null`, CI has no checkout):
+    per-file read-only symlinks to the pinned input. Edit the dotfiles repo, push, then
+    `nix flake update dotfiles` and rebuild.
+- **Runtime-written configs** (btop, caelestia, qBittorrent, vlc) are copied
+  once if missing and owned by the app afterwards. To reset one, delete it
+  and rebuild.
+- **Wallpapers** land in `~/Pictures` from the store in both modes (so
+  screenshots saved there never end up in the repo).
+- **Per-host Hyprland env:** set `my.dotfiles.hyprEnvironment` in the host's
+  `home.nix` to replace `hypr/environment.lua` (the VMware host does, to drop
+  the NVIDIA backend). Works in both modes; in live mode `hypr` is then
+  linked entry by entry so only that one file differs.
+- Pre-existing files in the way are moved aside with a `.hm-bak` suffix.
+- The dotfiles repo tracks some things as submodules without a
+  `.gitmodules` (`alacritty/themes`, `hypr/caelestia`, tmux plugins), which
+  GitHub archives skip. The Alacritty themes are supplied from nixpkgs;
+  tmux plugins are declared in `tmux.nix`.
+- `hyprpanel/` is linked but nixpkgs has no `hyprpanel` binary, so that
+  config stays dormant.
 
-- The flake enables Hyprland but ships no Hyprland config of its own —
-  stowing `hypr/` fills that gap. Eyeball it on first launch: it was
-  written for Arch, so absolute paths and monitor names may need edits
-  (especially on the NVIDIA box).
-- `hyprpanel/` is stowed but nixpkgs has no `hyprpanel` binary, so that
-  config stays dormant until you source the program another way.
-- `spicetify/` is stowed, but theming still needs the `spicetify-nix`
-  flake input wired up (see the web-dev section's pointer).
-- Re-stow after pulling dotfile updates:
-  `cd ~/dotfiles && stow -t ~ <package>`.
-  Never stow `nvim`, `zsh`, `avante.nvim` or `spicetify`.
-- Already installed and just want the dotfiles re-synced (pull + restow,
-  no rebuild, no sudo needed):
-  `bash /tmp/install.sh --sync-only` (same `STOW_PKGS`, same exclusions).
+## Flatpaks (declarative)
 
-## Flatpaks
+`hosts/common/flatpak.nix` (nix-flatpak) is the authoritative list.
+`uninstallUnmanaged = true`, so anything installed by hand and not listed is
+**removed on the next rebuild**. Add or drop an app id there and rebuild.
+Installs run in a systemd service after activation (first run needs network):
+`journalctl -u flatpak-managed-install`. Updates are explicit
+(`flatpak upgrade`, alias `fu`).
 
-`install.sh` step 8b installs 32 system Flatpaks from Flathub, mirroring
-the Arch daily driver (Zen, Discord, EasyEffects, Obsidian, Bottles,
-Stremio, GNOME/KDE apps, … — full list is the `FLATPAKS` array in
-`install.sh`). Runs as the login user, never as root. Idempotent:
-re-runs skip what's already installed.
+## Secrets (sops-nix)
 
-Already installed and just want the apps (no rebuild, no dotfiles,
-no sudo needed):
+`hosts/common/secrets.nix` is inert until `secrets/secrets.yaml` exists, so
+fresh clones build without it. To enable (once per machine/key):
 
 ```bash
-bash /tmp/install.sh --apps-only [username]
+nix develop                                   # sops + age
+sudo mkdir -p /var/lib/sops-nix
+sudo env PATH="$PATH" age-keygen -o /var/lib/sops-nix/key.txt   # prints the public key
+# .sops.yaml:  creation_rules: [{ path_regex: secrets/.*\.yaml$, age: <public key> }]
+mkdir secrets && sops secrets/secrets.yaml    # add:  anthropic_api_key: sk-ant-...
+git add secrets .sops.yaml && sudo nixos-rebuild switch --flake .#<name>
 ```
+
+The key is exposed as `/run/secrets/anthropic_api_key` (owner: your user)
+and exported as `ANTHROPIC_API_KEY` by zsh for avante.nvim. The private
+age key never enters git; the encrypted `secrets.yaml` can.
 
 ## Spotify (spicetify)
 
@@ -154,8 +242,8 @@ marketplace is browse-only under this setup.
 ## Add a new machine
 
 1. `mkdir hosts/<name>` with `configuration.nix`, `home.nix`, and a locally
-   generated `hardware-configuration.nix` (see install step 3 — never copy
-   one from another machine).
+   generated `hardware-configuration.nix` (manual install step 3 above;
+   never copy one from another machine).
 2. Add one entry to the `hosts` table in `flake.nix`:
    `<name> = { system = "x86_64-linux"; username = "<login-user>"; };`
    (or `"aarch64-linux"` for ARM). Use the SAME username you create in
@@ -167,10 +255,9 @@ marketplace is browse-only under this setup.
 ## Troubleshooting
 
 - **"No space left on device" on /boot:** old generations pile up UKIs.
-  `sudo nix-collect-garbage -d`, rebuild, and keep
-  `boot.loader.systemd-boot.configurationLimit` small.
+  `sudo nix-collect-garbage -d` and rebuild (`configurationLimit` is already capped at 10).
 - **Boots to the wrong entry / won't boot:** you switched disk layouts
-  without regenerating `hardware-configuration.nix` (step 3). The file
+  without regenerating `hardware-configuration.nix` (manual install step 3). The file
   must match the machine it's on.
 - **Login loop / no password:** run `sudo passwd <your-username>`.
 - **Stray installer-made user:** if the username you created in the
@@ -179,10 +266,26 @@ marketplace is browse-only under this setup.
   match the table to it, or remove it with `sudo userdel -r <name>`.
 - **Flake input errors after months away:** `nix flake update`, then rebuild.
 - **`hardware-configuration.nix` invisible to the flake:** covered by
-  install step 5 (`git add -f`, never commit). If a rebuild ever complains
+  manual install step 5 (`git add -f`, never commit). If a rebuild ever complains
   the file "is not tracked by Git", re-run that step.
 
-## Shared session board
+## Layout & checks
 
-Collaborative whiteboard for connecting sessions:
-https://excalidraw.com/#room=17c363715b07be4dc799,y83fAft7Rk45EXAPrSzweg
+- `hosts/common/{default,home}.nix` — shared system and Home Manager config;
+  `hosts/<name>/{configuration,home}.nix` hold only per-machine deltas.
+- `hosts/common/nvf/` — Neovim (nvf), split by concern; the `keymaps-*`
+  files are order-sensitive (see `nvf/default.nix`).
+- `hosts/common/{dotfiles,flatpak,secrets,tmux}.nix` — see the sections above.
+- `nix develop` gives git, nixfmt, statix, deadnix, sops and age.
+- CI (`.github/workflows/check.yml`) runs statix, deadnix and
+  `nix flake check`, then builds every host with a stub hardware config.
+- After editing `flake.nix` inputs run `nix flake lock` and commit
+  `flake.lock`.
+
+## Credits
+
+The snowflake in `docs/images/banner.png` is the official NixOS logo from
+[NixOS/nixos-artwork](https://github.com/NixOS/nixos-artwork), by the NixOS
+Foundation and licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The banner itself is an unofficial composition: this repository is a personal
+configuration and is not affiliated with or endorsed by the NixOS Foundation.

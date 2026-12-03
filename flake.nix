@@ -19,14 +19,27 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    nix-flatpak.url = "github:gmodena/nix-flatpak/?ref=latest";
+
+    sops-nix = {
+      url = "github:Mic92/sops-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    # Dotfiles repo, consumed read-only by hosts/common/dotfiles.nix.
+    # Update with: nix flake update dotfiles
+    dotfiles = {
+      url = "github:misaid/dotfiles";
+      flake = false;
+    };
+
     caelestia-shell = {
       url = "github:caelestia-dots/shell";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-
   };
 
-  outputs = { self, nixpkgs, ... }@inputs:
+  outputs = { nixpkgs, ... }@inputs:
   let
     # Add a machine here: <host directory> = { system arch, login user }.
     # The directory must contain configuration.nix (plus home.nix and a
@@ -49,6 +62,8 @@
     commonModules = [
       inputs.home-manager.nixosModules.default
       inputs.nvf.nixosModules.default
+      inputs.nix-flatpak.nixosModules.nix-flatpak
+      inputs.sops-nix.nixosModules.sops
     ];
 
     mkHost = hostname: { system, username }:
@@ -65,6 +80,19 @@
   {
     formatter = nixpkgs.lib.genAttrs systems
       (system: nixpkgs.legacyPackages.${system}.nixfmt);
+
+    devShells = nixpkgs.lib.genAttrs systems (system: {
+      default = nixpkgs.legacyPackages.${system}.mkShell {
+        packages = with nixpkgs.legacyPackages.${system}; [
+          git
+          sops
+          age
+          nixfmt
+          statix
+          deadnix
+        ];
+      };
+    });
 
     nixosConfigurations = nixpkgs.lib.mapAttrs mkHost hosts;
   };
