@@ -3,7 +3,11 @@
 # several times a day. The version and hash are pinned: bump them with
 # `scripts/update-t3code-nightly.sh`. The in-app updater cannot write to the
 # store, so updating means bumping the pin and rebuilding.
-{ lib, appimageTools, fetchurl }:
+{
+  lib,
+  appimageTools,
+  fetchurl,
+}:
 
 let
   pname = "t3code-nightly";

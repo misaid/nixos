@@ -1,6 +1,11 @@
 # Home Manager config shared by every host (wired up in ./default.nix).
 # Host-specific deltas live in hosts/<name>/home.nix and merge on top.
-{ lib, pkgs, username, ... }:
+{
+  lib,
+  pkgs,
+  username,
+  ...
+}:
 
 {
   imports = [

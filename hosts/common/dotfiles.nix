@@ -1,7 +1,13 @@
 # Configs from the dotfiles flake input (github:misaid/dotfiles), placed by
 # Home Manager. nvim, zsh,
 # spicetify and tmux are NOT taken from there; the flake owns them.
-{ config, lib, pkgs, inputs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  inputs,
+  ...
+}:
 
 let
   cfg = config.my.dotfiles;
@@ -60,10 +66,13 @@ let
 
   entriesOf =
     name:
-    lib.mapAttrs' (
-      entry: _:
-      lib.nameValuePair "${name}/${entry}" { source = link "${liveDir name}/${entry}"; }
-    ) (lib.filterAttrs (entry: _: !(builtins.elem entry (exclude.${name} or [ ]))) (builtins.readDir (cfgDir name)));
+    lib.mapAttrs'
+      (entry: _: lib.nameValuePair "${name}/${entry}" { source = link "${liveDir name}/${entry}"; })
+      (
+        lib.filterAttrs (entry: _: !(builtins.elem entry (exclude.${name} or [ ]))) (
+          builtins.readDir (cfgDir name)
+        )
+      );
 
   linkApp =
     name:
