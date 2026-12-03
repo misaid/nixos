@@ -9,6 +9,7 @@
     ./zsh.nix
     ./flatpak.nix
     ./secrets.nix
+    ./hypr-seam.nix
   ];
 
   # Home Manager wiring shared by every host. Hosts add their own deltas

@@ -33,6 +33,12 @@
       flake = false;
     };
 
+    # Hyprland plugin (built against the same Hyprland as this flake's nixpkgs).
+    hypr-seam = {
+      url = "github:misaid/hypr-seam";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     caelestia-shell = {
       url = "github:caelestia-dots/shell";
       inputs.nixpkgs.follows = "nixpkgs";

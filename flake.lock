@@ -99,6 +99,26 @@
         "type": "github"
       }
     },
+    "hypr-seam": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796307325,
+        "narHash": "sha256-8jfmSMHQHXQ5b9BrYg7nF2qFnqFmHnMIl9CSbEjHPN8=",
+        "owner": "misaid",
+        "repo": "hypr-seam",
+        "rev": "ef86543b6db59b80fe3a231d2eb9c8f4bdcc2d16",
+        "type": "github"
+      },
+      "original": {
+        "owner": "misaid",
+        "repo": "hypr-seam",
+        "type": "github"
+      }
+    },
     "m3shapes": {
       "inputs": {
         "nixpkgs": [
@@ -216,6 +236,7 @@
         "caelestia-shell": "caelestia-shell",
         "dotfiles": "dotfiles",
         "home-manager": "home-manager",
+        "hypr-seam": "hypr-seam",
         "nix-flatpak": "nix-flatpak",
         "nixpkgs": "nixpkgs",
         "nvf": "nvf",
