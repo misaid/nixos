@@ -27,6 +27,7 @@
     ./flatpak.nix
     ./secrets.nix
     ./ssh.nix
+    ./hardening.nix
     ./hypr-seam.nix
   ];
 

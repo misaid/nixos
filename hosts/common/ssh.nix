@@ -17,6 +17,11 @@ in
       AuthenticationMethods = "publickey";
       PermitRootLogin = "no";
       AllowUsers = [ username ];
+      # Fewer guesses and no idle half-open sessions.
+      MaxAuthTries = 3;
+      LoginGraceTime = 20;
+      ClientAliveInterval = 300;
+      ClientAliveCountMax = 2;
     };
   };
 
