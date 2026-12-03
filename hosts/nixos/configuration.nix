@@ -1,6 +1,12 @@
 # nixos host: physical machine (RTX 2070 + Ryzen 5 3600).
 # Shared base lives in ../common.
-{ config, lib, pkgs, username, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  username,
+  ...
+}:
 
 {
   imports = [
@@ -65,11 +71,40 @@
     enable = true;
     autoStart = true;
     capSysAdmin = true;
-    openFirewall = true;
+    # Not openFirewall: that opens the ports (including the admin web UI) on
+    # every interface. They are opened below on the tailnet only; the web UI
+    # stays reachable on localhost (https://localhost:47990). To stream over
+    # the LAN too, add networking.firewall.interfaces.<lan-interface> with the
+    # same ports.
+    openFirewall = false;
   };
+  networking.firewall.interfaces.tailscale0 =
+    let
+      # Same offsets as the module's openFirewall, minus +1 (the web UI).
+      ports = map (offset: config.services.sunshine.settings.port + offset);
+    in
+    {
+      allowedTCPPorts = ports [
+        (-5)
+        0
+        21
+      ];
+      allowedUDPPorts = ports [
+        9
+        10
+        11
+        13
+        21
+      ];
+    };
 
-  # Wireshark with the dumpcap capability wrapper; members of the
-  # "wireshark" group can capture without root.
-  programs.wireshark.enable = true;
+  # Wireshark: members of the "wireshark" group get a setcap dumpcap wrapper
+  # (CAP_NET_RAW + CAP_NET_ADMIN), i.e. packet capture without root. That is
+  # the whole privilege: no USB capture, and nobody outside the group can run it.
+  programs.wireshark = {
+    enable = true;
+    dumpcap.enable = true;
+    usbmon.enable = false;
+  };
   users.users.${username}.extraGroups = [ "wireshark" ];
 }

@@ -1,9 +1,26 @@
 # Shared base for all hosts. Machine-specific bits (hardware, desktop
 # extras, extra packages) stay in hosts/<name>/configuration.nix.
-# Hostname and username come from the flake's hosts table via specialArgs.
-{ pkgs, inputs, hostname, username, ... }:
+# Hostname (the hosts table key) and username (hosts/<name>/username.nix)
+# arrive via specialArgs.
+{
+  config,
+  pkgs,
+  inputs,
+  hostname,
+  username,
+  ...
+}:
 
 {
+  # install.sh and systemd-boot both need the ESP mounted at /boot; a hardware
+  # config without it (stub, wrong machine, BIOS install) would not boot.
+  assertions = [
+    {
+      assertion = config.fileSystems ? "/boot";
+      message = "hosts/${hostname}/hardware-configuration.nix has no fileSystems.\"/boot\" (the UEFI ESP). Regenerate it with install.sh (REGEN_HW=1).";
+    }
+  ];
+
   imports = [
     ./nvf
     ./zsh.nix
@@ -152,10 +169,18 @@
   # Allow unfree packages
   nixpkgs.config.allowUnfree = true;
 
-  # Login user; the name comes from the hosts table.
+  # Password policy: accounts are mutable, and the login password is set on the
+  # machine (install.sh runs `passwd`, or the graphical installer did) rather than
+  # stored in this repo. Nothing here can create a passwordless login, and sudo
+  # always asks for the wheel user's password.
+  users.mutableUsers = true;
+  users.allowNoPasswordLogin = false;
+  security.sudo.wheelNeedsPassword = true;
+
+  # Login user; the name comes from hosts/<host>/username.nix.
   users.users.${username} = {
     isNormalUser = true;
-    description = "a";
+    description = username;
     shell = pkgs.zsh;
     extraGroups = [
       "networkmanager"
@@ -165,11 +190,8 @@
     # user tools in Home Manager (home.packages); firefox is programs.firefox.
   };
 
-  # This value determines the NixOS release from which the default
-  # settings for stateful data, like file locations and database versions
-  # on your system were taken. It‘s perfectly fine and recommended to leave
-  # this value at the release version of the first install of this system.
-  # Before changing this value read the documentation for this option
-  # (e.g. man configuration.nix or on https://nixos.org/nixos/options.html).
-  system.stateVersion = "25.11"; # Did you read the comment?
+  # The NixOS release this config was first installed on. It only selects
+  # stateful defaults (file locations, database versions); do not bump it to
+  # upgrade, see `system.stateVersion` in the NixOS manual.
+  system.stateVersion = "25.11";
 }
