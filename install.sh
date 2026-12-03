@@ -144,11 +144,23 @@ ok "UEFI firmware"
 spin "Reaching cache.nixos.org" curl -fsS -m 10 -I https://cache.nixos.org/nix-cache-info ||
   die "No network. The build downloads everything from the NixOS cache."
 AVAIL_GB=$(df -BG --output=avail "$(dirname "$DEST")" | tail -n1 | tr -dc '0-9')
-if [ "${AVAIL_GB:-0}" -lt 15 ]; then
-  warn "Only ${AVAIL_GB:-?} GiB free; a first build wants 15 GiB or more."
-else
-  ok "${AVAIL_GB} GiB free"
-fi
+# Needed space: ~14 GiB for the system (dry run of the build, unpacked) plus
+# ~2 GiB headroom, then the chosen Flatpaks (apps + runtimes) on top.
+# Not enough space shows in red; interactive runs may still continue.
+SPACE_OVERRIDE=0
+space_check() {
+  local need=$1
+  [ "${AVAIL_GB:-0}" -ge "$need" ] && return 0
+  gum style --foreground 203 --bold "  ✗ Not enough disk space: ${AVAIL_GB:-?} GiB free, about $need GiB needed." >&2
+  [ "$SPACE_OVERRIDE" = 1 ] && return 0
+  [ "$INTERACTIVE" = 1 ] || exit 1
+  gum confirm --default=false "Continue anyway?" || {
+    info "Aborted. Nothing was changed."
+    exit 1
+  }
+  SPACE_OVERRIDE=1
+}
+if [ "${AVAIL_GB:-0}" -ge 16 ]; then ok "${AVAIL_GB} GiB free (the system alone needs ~14 GiB, ~4.3 GiB of it downloaded)"; else space_check 16; fi
 
 # 2. Back up the stock config (holds the generated hardware-configuration.nix), clone.
 phase "Fetching the config"
@@ -220,38 +232,62 @@ git add -f "$HW"
 #    Non-interactive: FLATPAK_GROUPS="essentials,extras" or "none"; default all.
 phase "Choosing Flatpak apps"
 FP="hosts/$HOST/flatpak-groups.nix"
-if [ -s "$FP" ] && [ -z "${FLATPAK_GROUPS:-}" ]; then
-  info "Keeping existing $FP (set FLATPAK_GROUPS to change it)."
+# Sizes are from Flathub (download / installed), apps plus the GNOME,
+# Freedesktop and KDE runtimes they need. Runtimes are shared, so the
+# extras figure is what they add on top of essentials.
+ESS_LABEL="essentials  (~2.0 GiB download, ~5.2 GiB on disk, with runtimes)"
+EXT_LABEL="extras  (+~2.3 GiB download, +~5.5 GiB on disk, on top of essentials)"
+# Default answer: the previous choice on this machine, else everything.
+if [ -s "$FP" ]; then
+  DEFAULT=$(tr -d '[]"' <"$FP" | xargs | tr ' ' ,)
+  [ -n "$DEFAULT" ] || DEFAULT="none"
 else
-  CHOSEN="${FLATPAK_GROUPS:-essentials,extras}"
-  if [ -z "${FLATPAK_GROUPS:-}" ] && [ "$INTERACTIVE" = 1 ]; then
-    ask "Install Flatpak apps?"
-    if gum confirm "Install Flatpak apps?"; then
-      ask "Which groups? (x to toggle, enter to confirm)"
-      CHOSEN=$(gum choose --no-limit --header "Groups" \
-        --selected "essentials,extras" \
-        "essentials" "extras" | paste -sd, -) || CHOSEN=""
-    else
-      CHOSEN="none"
-    fi
-  fi
-  [ -n "$CHOSEN" ] || CHOSEN="none"
-  [ "$CHOSEN" = none ] && CHOSEN=""
-  {
-    printf '[ '
-    IFS=, read -ra GS <<<"$CHOSEN"
-    for g in "${GS[@]}"; do
-      case "$g" in essentials | extras) printf '"%s" ' "$g" ;; *) die "Unknown Flatpak group '$g' (essentials, extras, none)." ;; esac
-    done
-    printf ']\n'
-  } >"$FP"
+  DEFAULT="essentials,extras"
 fi
+CHOSEN="${FLATPAK_GROUPS:-$DEFAULT}"
+if [ -z "${FLATPAK_GROUPS:-}" ] && [ "$INTERACTIVE" = 1 ]; then
+  [ "$DEFAULT" = none ] || info "Previous choice on this machine: $DEFAULT"
+  ask "Install Flatpak apps?"
+  CONFIRM_ARGS=()
+  [ "$DEFAULT" = none ] && CONFIRM_ARGS=(--default=false)
+  if gum confirm "${CONFIRM_ARGS[@]}" "Install Flatpak apps?"; then
+    PRESEL="$ESS_LABEL,$EXT_LABEL"
+    if [ "$DEFAULT" != none ]; then
+      PRESEL=""
+      case ",$DEFAULT," in *,essentials,*) PRESEL="$ESS_LABEL" ;; esac
+      case ",$DEFAULT," in *,extras,*) PRESEL="${PRESEL:+$PRESEL,}$EXT_LABEL" ;; esac
+    fi
+    ask "Which groups? (x to toggle, enter to confirm)"
+    CHOSEN=$(gum choose --no-limit --header "Groups" \
+      --selected "$PRESEL" \
+      "$ESS_LABEL" "$EXT_LABEL" | awk '{print $1}' | paste -sd, -) || CHOSEN=""
+  else
+    CHOSEN="none"
+  fi
+fi
+[ -n "$CHOSEN" ] || CHOSEN="none"
+[ "$CHOSEN" = none ] && CHOSEN=""
+{
+  printf '[ '
+  IFS=, read -ra GS <<<"$CHOSEN"
+  for g in "${GS[@]}"; do
+    case "$g" in essentials | extras) printf '"%s" ' "$g" ;; *) die "Unknown Flatpak group '$g' (essentials, extras, none)." ;; esac
+  done
+  printf ']\n'
+} >"$FP"
 git add -f "$FP"
 FP_LABEL=$(tr -d '[]"' <"$FP" | xargs)
 FP_LABEL="${FP_LABEL// / + }"
 ok "Flatpaks: ${FP_LABEL:-none}"
 
-# 5. Review, then confirm.
+# 5. Review, then confirm. Estimates: a from-scratch dry run of the system
+#    (~4.3 GiB download, ~14 GiB unpacked) plus the chosen Flatpak groups.
+case "${FP_LABEL// + /,}" in
+  "essentials,extras") FP_SIZE="~4.3 GiB download, ~10.7 GiB disk"; NEED_GB=27 ;;
+  essentials) FP_SIZE="~2.0 GiB download, ~5.2 GiB disk"; NEED_GB=22 ;;
+  extras) FP_SIZE="~3.6 GiB download, ~9.0 GiB disk"; NEED_GB=25 ;;
+  *) FP_SIZE=""; NEED_GB=16 ;;
+esac
 phase "Review"
 printf '%s\n' \
   "Host|$HOST" \
@@ -259,9 +295,12 @@ printf '%s\n' \
   "Branch|$BRANCH" \
   "Flatpaks|${FP_LABEL:-none}" \
   "Free disk|${AVAIL_GB:-?} GiB" \
+  "System size|~4.3 GiB download, ~14 GiB disk" \
+  "Flatpak size|${FP_SIZE:-none}" \
   "Command|nixos-rebuild switch --flake $DEST#$HOST" |
-  gum table --print --separator "|" --columns "Setting,Value" --widths 11,52 \
+  gum table --print --separator "|" --columns "Setting,Value" --widths 13,52 \
     --border rounded --border.foreground "$DEEP"
+space_check "$NEED_GB"
 if [ "$INTERACTIVE" = 1 ]; then
   printf '\n'
   gum confirm "Build and switch now?" || {
@@ -276,7 +315,7 @@ phase "Building $HOST"
 info "This takes a while: it downloads and builds the whole system."
 BUILD=(nixos-rebuild switch --flake "$DEST#$HOST")
 if [ "$INTERACTIVE" = 1 ] && command -v nom >/dev/null 2>&1; then
-  "${BUILD[@]}" --log-format internal-json -v |& nom --json ||
+  "${BUILD[@]}" --log-format internal-json |& nom --json ||
     die "nixos-rebuild failed. Fix the error above and re-run."
 else
   "${BUILD[@]}" || die "nixos-rebuild failed. Fix the error above and re-run."
