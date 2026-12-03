@@ -42,9 +42,9 @@ Enter
 Sleep 3s
 Enter
 
-Sleep 1.8s
+Sleep 2.6s
 Down
-Sleep 700ms
+Sleep 900ms
 Type "x"
 Sleep 1.2s
 Enter
