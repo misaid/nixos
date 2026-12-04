@@ -2,6 +2,7 @@
 {
   config,
   lib,
+  pkgs,
   username,
   ...
 }:
@@ -40,6 +41,22 @@
       RestartSec = 2;
     };
   };
+
+  # Hyprland on vmwgfx: the driver imports client dmabufs as TTM surface handles,
+  # so Hyprland's GEM close of the imported handle fails with EINVAL, the import
+  # is rejected, and every GPU client (kitty, ghostty, quickshell) is killed on
+  # its first wl_surface.attach ("unknown object (N), message attach(?oii)").
+  # Not fixed upstream (hyprwm/Hyprland#16175, discussion #12966); this patch
+  # falls back to DRM_VMW_UNREF_SURFACE when the GEM close fails on vmwgfx.
+  # Rebuilds Hyprland from source on this host only; re-check it applies when
+  # nixpkgs bumps Hyprland.
+  programs.hyprland.package = pkgs.hyprland.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ./hyprland-vmwgfx-dmabuf.patch ];
+  });
+
+  # Off while the client crashes are being sorted out (it hooks render paths).
+  # Re-enable by deleting this line.
+  programs.hypr-seam.enable = lib.mkForce false;
 
   home-manager.users.${username} = ./home.nix;
 }

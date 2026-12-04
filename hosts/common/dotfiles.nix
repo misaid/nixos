@@ -58,9 +58,7 @@ let
     cp -r ${cfgDir "hypr"} $out
     chmod -R u+w $out
     ${lib.concatStringsSep "\n" (
-      lib.mapAttrsToList (
-        file: text: "cp ${pkgs.writeText file text} $out/${file}"
-      ) cfg.hyprOverrides
+      lib.mapAttrsToList (file: text: "cp ${pkgs.writeText file text} $out/${file}") cfg.hyprOverrides
     )}
   '';
 
