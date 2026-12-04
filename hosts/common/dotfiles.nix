@@ -50,16 +50,18 @@ let
   exclude = {
     # the dotfiles repo tracks this as an empty submodule; nixpkgs supplies it
     alacritty = [ "themes" ];
-    # per-host replacement (cfg.hyprEnvironment)
-    hypr = lib.optional (cfg.hyprEnvironment != null) "environment.lua";
+    # per-host replacements (cfg.hyprOverrides)
+    hypr = lib.attrNames cfg.hyprOverrides;
   };
 
   hyprDir = pkgs.runCommandLocal "hypr-config" { } ''
     cp -r ${cfgDir "hypr"} $out
     chmod -R u+w $out
-    ${lib.optionalString (cfg.hyprEnvironment != null) ''
-      cp ${pkgs.writeText "environment.lua" cfg.hyprEnvironment} $out/environment.lua
-    ''}
+    ${lib.concatStringsSep "\n" (
+      lib.mapAttrsToList (
+        file: text: "cp ${pkgs.writeText file text} $out/${file}"
+      ) cfg.hyprOverrides
+    )}
   '';
 
   storeSource = name: if name == "hypr" then hyprDir else cfgDir name;
@@ -90,10 +92,17 @@ let
 in
 {
   options.my.dotfiles = {
-    hyprEnvironment = lib.mkOption {
-      type = lib.types.nullOr lib.types.lines;
-      default = null;
-      description = "Replacement contents for hypr/environment.lua (per-host GPU env).";
+    hyprOverrides = lib.mkOption {
+      type = lib.types.attrsOf lib.types.lines;
+      default = { };
+      example = lib.literalExpression ''{ "environment.lua" = "hl.env(\"AQ_NO_ATOMIC\", \"1\")"; }'';
+      description = ''
+        Per-host replacements for files in the dotfiles' hypr directory, keyed
+        by file name (for example `environment.lua` for GPU env or
+        `monitor.lua` for the output layout). A replaced file is replaced
+        whole, so it must carry everything the original did that the host
+        still wants.
+      '';
     };
 
     live = lib.mkOption {
@@ -122,9 +131,9 @@ in
       // {
         "alacritty/themes/themes".source = "${pkgs.alacritty-theme}/share/alacritty-theme";
       }
-      // lib.optionalAttrs (live && cfg.hyprEnvironment != null) {
-        "hypr/environment.lua".text = cfg.hyprEnvironment;
-      };
+      // lib.optionalAttrs live (
+        lib.mapAttrs' (file: text: lib.nameValuePair "hypr/${file}" { inherit text; }) cfg.hyprOverrides
+      );
 
     # Wallpapers stay store-backed even in live mode: ~/Pictures also
     # receives screenshots, which must not land in the repo.

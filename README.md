@@ -213,10 +213,11 @@ and `tmux` — the flake owns those (nvf / the omz module /
   and rebuild.
 - **Wallpapers** land in `~/Pictures` from the store in both modes (so
   screenshots saved there never end up in the repo).
-- **Per-host Hyprland env:** set `my.dotfiles.hyprEnvironment` in the host's
-  `home.nix` to replace `hypr/environment.lua` (the VMware host does, to drop
-  the NVIDIA backend). Works in both modes; in live mode `hypr` is then
-  linked entry by entry so only that one file differs.
+- **Per-host Hyprland files:** set `my.dotfiles.hyprOverrides."<file>"` in the
+  host's `home.nix` to replace a file in `hypr/` (the VMware host replaces
+  `environment.lua` to drop the NVIDIA backend and `monitor.lua` because the
+  VM has none of the desktop's outputs). Works in both modes; in live mode
+  `hypr` is then linked entry by entry so only the replaced files differ.
 - Pre-existing files in the way are moved aside with a `.hm-bak` suffix.
 - The dotfiles repo tracks some things as submodules without a
   `.gitmodules` (`alacritty/themes`, `hypr/caelestia`, tmux plugins), which
