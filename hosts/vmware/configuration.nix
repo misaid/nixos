@@ -14,11 +14,12 @@
 
   virtualisation.vmware.guest.enable = true;
 
-  # The module mounts /run/vmblock-fuse with type "fuse", whose helper
-  # (mount.fuse, from fuse2) was removed from nixpkgs, so that unit always fails
-  # and makes every `nixos-rebuild switch` exit with status 4. Dropping it only
-  # loses vmblock file drag-and-drop; vmtoolsd and vmware-user are unaffected.
-  systemd.mounts = lib.mkForce [ ];
+  # Known harmless failure: the module mounts /run/vmblock-fuse with type "fuse",
+  # whose helper (mount.fuse, from fuse2) was removed from nixpkgs, so that unit
+  # fails and `nixos-rebuild switch` exits with status 4. Do NOT silence it with
+  # `systemd.mounts = lib.mkForce [ ]`: other modules put mounts there too, and
+  # that deleted the /run/wrappers tmpfs, so no setuid wrappers (unix_chkpwd) were
+  # created and nobody could log in.
 
   # Clipboard bridge. The module only starts the per-user agent (vmtoolsd -n
   # vmusr) from displayManager.sessionCommands, which SDDM runs for X11 sessions
