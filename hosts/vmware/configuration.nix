@@ -54,9 +54,5 @@
     patches = (old.patches or [ ]) ++ [ ./hyprland-vmwgfx-dmabuf.patch ];
   });
 
-  # Off while the client crashes are being sorted out (it hooks render paths).
-  # Re-enable by deleting this line.
-  programs.hypr-seam.enable = lib.mkForce false;
-
   home-manager.users.${username} = ./home.nix;
 }
