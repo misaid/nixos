@@ -37,15 +37,39 @@ jobs:
         run: |
           .github/scripts/stub-hardware.sh
           nix flake check --no-build
+      # Hosts default to live-linked dotfiles (a checkout under /home), which
+      # is the only mode the lines above evaluate. Also evaluate the read-only
+      # store branch (my.dotfiles.live = null) so it cannot rot unseen.
+      - name: Evaluate store-mode dotfiles
+        run: |
+          nix eval --raw --impure --expr '
+            let host = (builtins.getFlake (toString ./.)).nixosConfigurations.vmware;
+            in (host.extendModules {
+              modules = [ { home-manager.sharedModules = [ { my.dotfiles.live = null; } ]; } ];
+            }).config.system.build.toplevel.drvPath'
 
-  build:
+  # One build per host in flake.nix, so adding a host there needs no edit here.
+  hosts:
     needs: lint
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 10
+    outputs:
+      hosts: ${{ steps.list.outputs.hosts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - id: list
+        run: echo "hosts=$(nix eval --json .#nixosConfigurations --apply builtins.attrNames)" >>"$GITHUB_OUTPUT"
+
+  build:
+    needs: hosts
+    runs-on: ubuntu-24.04
+    # No binary cache here, and the vmware host compiles a patched Hyprland.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        host: [vmware, nixos]
+        host: ${{ fromJSON(needs.hosts.outputs.hosts) }}
     steps:
       # A full system closure unpacks to ~14 GiB; the runner image ships
       # several toolchains we do not use. Drop them before building.

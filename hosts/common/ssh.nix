@@ -17,8 +17,9 @@ in
       AuthenticationMethods = "publickey";
       PermitRootLogin = "no";
       AllowUsers = [ username ];
-      # Fewer guesses and no idle half-open sessions.
-      MaxAuthTries = 3;
+      # Few guesses and no idle half-open sessions. 6 is OpenSSH's default: key
+      # auth spends one try per key the agent offers, so 3 locks out a full agent.
+      MaxAuthTries = 6;
       LoginGraceTime = 20;
       ClientAliveInterval = 300;
       ClientAliveCountMax = 2;

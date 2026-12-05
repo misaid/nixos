@@ -5,10 +5,12 @@ on:
     - cron: "0 6 * * 1" # Mondays, 06:00 UTC
   workflow_dispatch:
 
-# The action opens a PR from a branch, so it needs to write both.
+# The action opens a PR from a branch, so it needs to write both. actions: write
+# lets the last step dispatch the check workflow on that branch.
 permissions:
   contents: write
   pull-requests: write
+  actions: write
 
 jobs:
   update:
@@ -18,11 +20,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       - uses: DeterminateSystems/update-flake-lock@da03c0f078bc4b2c37ee4f7e072d34bf8f188bb3 # v29
+        id: lock
         with:
           pr-title: "chore: update flake.lock"
           commit-msg: "chore: update flake.lock"
           pr-labels: dependencies
           # PRs opened with the default GITHUB_TOKEN do not trigger the check
-          # workflow. To get CI on them, add a repo secret UPDATE_LOCK_TOKEN
-          # (a fine-grained PAT with contents + pull-requests write).
+          # workflow, so the next step dispatches it. A PAT in the repo secret
+          # UPDATE_LOCK_TOKEN (contents + pull-requests write) also works; the
+          # dispatch is then just a redundant extra run.
           token: ${{ secrets.UPDATE_LOCK_TOKEN || secrets.GITHUB_TOKEN }}
+      - name: Run checks on the lock PR
+        if: steps.lock.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run check.yml --ref update_flake_lock_action

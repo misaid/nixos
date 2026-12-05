@@ -8,8 +8,10 @@ cd "$(dirname "$0")/.."
 file=pkgs/t3code-nightly.nix
 asset=T3-Code-Nightly-x86_64.AppImage
 
+# Pick by asset, not by "first prerelease": other prerelease channels would
+# otherwise shadow the nightly and fail the lookup.
 release=$(curl -fsSL "https://api.github.com/repos/pingdotgg/t3code/releases?per_page=30" \
-  | jq -c '[.[] | select(.prerelease)][0]')
+  | jq -c --arg a "$asset" '[.[] | select(.prerelease and any(.assets[]; .name == $a))][0]')
 tag=$(jq -r '.tag_name' <<<"$release")
 version=${tag#v}
 digest=$(jq -r --arg a "$asset" '.assets[] | select(.name == $a) | .digest' <<<"$release")

@@ -152,9 +152,14 @@ in
     }
     // lib.optionalAttrs live {
       cloneDotfiles = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        # Retry: the first activation can run before the network is usable,
+        # and a failed clone leaves every live link dangling.
         if [ ! -d "${cfg.live}/.git" ]; then
-          run ${pkgs.git}/bin/git clone ${cfg.repo} "${cfg.live}" \
-            || echo "WARN: could not clone dotfiles to ${cfg.live}" >&2
+          for attempt in 1 2 3; do
+            run ${pkgs.git}/bin/git clone ${cfg.repo} "${cfg.live}" && break
+            echo "WARN: dotfiles clone attempt $attempt/3 failed" >&2
+            [ "$attempt" = 3 ] || sleep 5
+          done
         fi
       '';
     };

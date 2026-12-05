@@ -72,7 +72,19 @@ die() {
   gum style --foreground 203 --bold "  ✗ $*" >&2
   exit 1
 }
-trap 'printf "\n"; warn "Interrupted. Nothing was switched."; exit 130' INT
+# Set once the new system is live: an interrupt after that point must not claim
+# "nothing was switched" (the only thing left undone is the login password).
+SWITCHED=0
+on_interrupt() {
+  printf "\n"
+  if [ "$SWITCHED" = 1 ]; then
+    warn "Interrupted after the switch. Set a password before rebooting: sudo passwd $USERNAME"
+  else
+    warn "Interrupted. Nothing was switched."
+  fi
+  exit 130
+}
+trap on_interrupt INT
 
 # Run a short command behind a spinner; show its output only if it fails.
 spin() {
@@ -215,6 +227,11 @@ if [ -z "${2:-}" ] && [ "$INTERACTIVE" = 1 ]; then
 fi
 [ -n "$USERNAME" ] || die "Empty username."
 [[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "Invalid username '$USERNAME' (lowercase letters, digits, _ and -)."
+case "$USERNAME" in
+  root | nobody | daemon | bin | sys | sync | wheel | users | nixbld*)
+    die "'$USERNAME' is a reserved system name; use the account you created in the installer."
+    ;;
+esac
 printf '"%s"\n' "$USERNAME" >"$UF"
 ok "User: $USERNAME"
 
@@ -335,6 +352,7 @@ if [ "$INTERACTIVE" = 1 ] && command -v nom >/dev/null 2>&1; then
 else
   "${BUILD[@]}" || die "nixos-rebuild failed. Fix the error above and re-run."
 fi
+SWITCHED=1
 ok "System switched"
 
 # 7. Login password, only if the user has none yet. A password set in the
@@ -343,8 +361,15 @@ phase "Finishing up"
 if passwd --status "$USERNAME" 2>/dev/null | grep -q " P "; then
   ok "User $USERNAME already has a password, keeping it."
 else
-  ask "Set a login password for $USERNAME"
-  passwd "$USERNAME"
+  if [ "$INTERACTIVE" = 1 ]; then
+    ask "Set a login password for $USERNAME"
+    # A typo or mismatch must not abort the script (set -e) after the switch.
+    until passwd "$USERNAME"; do
+      warn "Password not set, try again."
+    done
+  else
+    warn "No terminal to prompt on. Set a password before rebooting: sudo passwd $USERNAME"
+  fi
 fi
 
 ELAPSED=$((SECONDS - START))

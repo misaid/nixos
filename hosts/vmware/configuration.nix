@@ -33,7 +33,11 @@
     wantedBy = [ "graphical-session.target" ];
     partOf = [ "graphical-session.target" ];
     after = [ "graphical-session.target" ];
-    unitConfig.ConditionVirtualization = "vmware";
+    unitConfig = {
+      ConditionVirtualization = "vmware";
+      # Retry until Xwayland is up instead of tripping the default start limit.
+      StartLimitIntervalSec = 0;
+    };
     environment.GDK_BACKEND = "x11";
     serviceConfig = {
       ExecStart = "${lib.getExe' config.virtualisation.vmware.guest.package "vmtoolsd"} -n vmusr";

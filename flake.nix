@@ -116,6 +116,9 @@
             shellcheck
             statix
             deadnix
+            # scripts/update-t3code-nightly.sh
+            jq
+            python3
           ];
         };
       });

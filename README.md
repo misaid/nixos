@@ -77,7 +77,7 @@ sudo bash /tmp/install.sh
   system partition mounted at `/boot` (the shared base uses
   systemd-boot; a BIOS/MBR install will not boot this config).
 - Network access (the first build downloads the flake inputs, and the Flatpaks install afterwards).
-- 600MB+ ESP recommended — every generation stores a UKI/kernel there.
+- 600MB+ ESP recommended — every generation stores its kernel and initrd there.
 
 ## Install on a new machine
 
@@ -277,7 +277,7 @@ Declare each secret in `hosts/common/secrets.nix`. It is then available as
 
 ## Troubleshooting
 
-- **"No space left on device" on /boot:** old generations pile up UKIs.
+- **"No space left on device" on /boot:** old generations pile up kernels and initrds.
   `sudo nix-collect-garbage -d` and rebuild (`configurationLimit` is already capped at 10).
 - **Boots to the wrong entry / won't boot:** you switched disk layouts
   without regenerating `hardware-configuration.nix` (manual install step 3). The file
@@ -303,12 +303,16 @@ Declare each secret in `hosts/common/secrets.nix`. It is then available as
 - `hosts/common/nvf/` — Neovim (nvf), split by concern; the `keymaps-*`
   files are order-sensitive (see `nvf/default.nix`).
 - `hosts/common/{dotfiles,flatpak,secrets,tmux}.nix` — see the sections above.
-- `nix develop` gives git, nixfmt, shellcheck, statix, deadnix, sops and age.
+- `hosts/common/ssh.nix` (key-only sshd; add keys in `authorized-keys.nix`),
+  `hardening.nix` (sysctls, blacklisted modules), `zsh.nix` (system-wide zsh),
+  `spicetify.nix`, `caelestia.nix` and `hypr-seam.nix` (Hyprland shell and
+  plugin wiring).
+- `nix develop` gives git, nixfmt, shellcheck, statix, deadnix, sops, age, jq and python3.
 - CI (`.github/workflows/check.yml`, actions pinned to commit SHAs, read-only
   token) runs nixfmt, statix, deadnix, shellcheck and `nix flake check`, then
-  builds every host with a stub hardware config. `update-lock.yml` opens a
-  weekly `flake.lock` PR; add an `UPDATE_LOCK_TOKEN` secret (a PAT) so CI runs
-  on it.
+  builds every host in `flake.nix` (the matrix is read from the flake) with a stub hardware config. `update-lock.yml` opens a
+  weekly `flake.lock` PR and dispatches the checks on it (PRs opened with
+  `GITHUB_TOKEN` do not trigger CI by themselves).
 - After editing `flake.nix` inputs run `nix flake lock` and commit
   `flake.lock`.
 

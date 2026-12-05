@@ -36,12 +36,12 @@
       show = "kitty +kitten icat";
       srn = "sudo reboot now";
       vi = "nvim";
-      sz = "source ~/.zshrc";
+      sz = "exec zsh";
       fu = "flatpak upgrade";
       setdarkmode = ''while [ 1 -eq 1 ]; do echo "Press 1 for light theme, 2 for dark theme and hit enter"; read userInput; userInput=$(echo "$userInput" | xargs); if [ "$userInput" -eq "1" ]; then theme="Adwaita"; elif [ "$userInput" -eq "2" ]; then theme="Adwaita-dark"; else clear; echo "Invalid input, try again"; continue; fi; sudo flatpak override --env=GTK_THEME=$theme; sudo flatpak override --env=QT_STYLE_OVERRIDE=$theme; clear; echo "Operation Complete"; done;'';
       flatsearch = "flatpak list | grep";
       asearch = "alias | grep";
-      editz = "nvim ~/.zshrc";
+      editz = "nvim /etc/nixos/hosts/common/zsh.nix";
       leet = "nvim leetcode.nvim";
       ncspot = "flatpak run io.github.hrkfdn.ncspot/x86_64/stable";
     };
