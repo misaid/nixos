@@ -29,6 +29,7 @@
     ./ssh.nix
     ./hardening.nix
     ./hypr-seam.nix
+    ./secureboot.nix
   ];
 
   # Home Manager wiring shared by every host. Hosts add their own deltas

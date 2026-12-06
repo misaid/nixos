@@ -62,6 +62,7 @@ sudo bash /tmp/install.sh
 - [Dotfiles](#dotfiles-declarative)
 - [Flatpaks](#flatpaks-declarative)
 - [Secrets](#secrets-sops-nix)
+- [Secure Boot](#secure-boot-optional)
 - [Add a new machine](#add-a-new-machine)
 - [Troubleshooting](#troubleshooting)
 - [Layout & checks](#layout--checks)
@@ -260,6 +261,34 @@ Declare each secret in `hosts/common/secrets.nix`. It is then available as
 `/run/secrets/<name>`. The private age key never enters git; the encrypted
 `secrets.yaml` can.
 
+## Secure Boot (optional)
+
+Off by default: the stock setup boots unsigned systemd-boot, so Secure Boot
+must be disabled in firmware. `hosts/common/secureboot.nix` adds
+[lanzaboote](https://github.com/nix-community/lanzaboote) (signed UKIs) behind
+`my.secureBoot.enable`. Do the steps in this order; switching on before the
+keys exist makes the rebuild fail.
+
+1. Create keys (once per machine): `sudo sbctl create-keys`. They live in
+   `/var/lib/sbctl`; back that directory up and never commit it.
+2. Put the firmware's Secure Boot into **Setup Mode** (clear or reset the
+   platform key in the UEFI menu). Leave Secure Boot itself off for now.
+3. In `hosts/<name>/configuration.nix` set `my.secureBoot.enable = true;` and
+   run `sudo nixos-rebuild switch --flake /etc/nixos#<name>`.
+4. Check that every entry is signed: `sudo sbctl verify`. (The
+   `*.efi` entries and the loader should show ✓; ignore the unsigned
+   `bzImage` lines for generations that are no longer bootable.)
+5. Enroll the keys, keeping Microsoft's so option ROMs and firmware still
+   load: `sudo sbctl enroll-keys --microsoft`.
+6. Reboot, enable Secure Boot in the firmware, and confirm with
+   `bootctl status` (`Secure Boot: enabled (user)`).
+
+On VMware the VM needs UEFI firmware with Secure Boot (`firmware = "efi"` and
+`uefi.secureBoot.enabled = "TRUE"` in the `.vmx`); setup mode is entered
+through the VM's firmware menu. Losing the keys or enrolling without them
+signed locks you out of booting; keep the old generation's loader around by
+doing the first switch with Secure Boot still off in firmware.
+
 ## Add a new machine
 
 1. `mkdir hosts/<name>` with `configuration.nix`, `home.nix`,
@@ -304,7 +333,8 @@ Declare each secret in `hosts/common/secrets.nix`. It is then available as
   files are order-sensitive (see `nvf/default.nix`).
 - `hosts/common/{dotfiles,flatpak,secrets,tmux}.nix` — see the sections above.
 - `hosts/common/ssh.nix` (key-only sshd; add keys in `authorized-keys.nix`),
-  `hardening.nix` (sysctls, blacklisted modules), `zsh.nix` (system-wide zsh),
+  `hardening.nix` (sysctls, blacklisted modules), `secureboot.nix` (optional
+  lanzaboote), `zsh.nix` (system-wide zsh),
   `spicetify.nix`, `caelestia.nix` and `hypr-seam.nix` (Hyprland shell and
   plugin wiring).
 - `nix develop` gives git, nixfmt, shellcheck, statix, deadnix, sops, age, jq and python3.
