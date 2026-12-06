@@ -26,16 +26,19 @@ in
     description = "Secure Boot with lanzaboote. Needs keys from `sbctl create-keys` first.";
   };
 
-  config = lib.mkIf cfg.enable {
-    # lanzaboote replaces systemd-boot's installer; it still installs
-    # systemd-boot itself, signed.
-    boot.loader.systemd-boot.enable = lib.mkForce false;
-    boot.lanzaboote = {
-      enable = true;
-      pkiBundle = "/var/lib/sbctl";
-      configurationLimit = config.boot.loader.systemd-boot.configurationLimit;
-    };
+  config = lib.mkMerge [
+    # Always installed (even with Secure Boot off) so `sbctl status` works.
+    { environment.systemPackages = [ pkgs.sbctl ]; }
 
-    environment.systemPackages = [ pkgs.sbctl ];
-  };
+    (lib.mkIf cfg.enable {
+      # lanzaboote replaces systemd-boot's installer; it still installs
+      # systemd-boot itself, signed.
+      boot.loader.systemd-boot.enable = lib.mkForce false;
+      boot.lanzaboote = {
+        enable = true;
+        pkiBundle = "/var/lib/sbctl";
+        configurationLimit = config.boot.loader.systemd-boot.configurationLimit;
+      };
+    })
+  ];
 }
