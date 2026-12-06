@@ -37,10 +37,7 @@ let
   # repo, or fail when read-only): copied once if missing, then owned by the
   # app. Never live-linked.
   seeded = [
-    "btop"
     "caelestia"
-    "qBittorrent"
-    "vlc"
   ];
 
   # Entries that must not come from the checkout in live mode. These apps are

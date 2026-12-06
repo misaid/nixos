@@ -209,9 +209,8 @@ and `tmux` — the flake owns those (nvf / the omz module /
   - **Store** (a host sets `my.dotfiles.live = null`, CI has no checkout):
     per-file read-only symlinks to the pinned input. Edit the dotfiles repo, push, then
     `nix flake update dotfiles` and rebuild.
-- **Runtime-written configs** (btop, caelestia, qBittorrent, vlc) are copied
-  once if missing and owned by the app afterwards. To reset one, delete it
-  and rebuild.
+- **Runtime-written config** (caelestia) is copied once if missing and owned
+  by the app afterwards. To reset it, delete it and rebuild.
 - **Wallpapers** land in `~/Pictures` from the store in both modes (so
   screenshots saved there never end up in the repo).
 - **Per-host Hyprland files:** set `my.dotfiles.hyprOverrides."<file>"` in the
