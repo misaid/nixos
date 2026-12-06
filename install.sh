@@ -125,11 +125,18 @@ spin() {
   ok "$title"
 }
 
-# sbctl: from PATH when already installed, else built from nixpkgs (needs network).
+# sbctl: from PATH when already installed, else built from the nixpkgs this
+# flake pins (needs network). Flake form, so it works on a fresh ISO where
+# NIX_PATH has no nixpkgs; the feature flags are explicit for the same reason.
 SBCTL=""
 get_sbctl() {
+  local out
   SBCTL=$(command -v sbctl || true)
-  [ -n "$SBCTL" ] || SBCTL="$(nix-build '<nixpkgs>' -A sbctl --no-out-link)/bin/sbctl" || die "Could not get sbctl."
+  [ -n "$SBCTL" ] && return 0
+  out=$(nix --extra-experimental-features 'nix-command flakes' build \
+    --no-link --print-out-paths --inputs-from "$DEST" nixpkgs#sbctl) \
+    || die "Could not get sbctl."
+  SBCTL="$out/bin/sbctl"
 }
 
 # Print sbctl's view of the firmware, e.g.
