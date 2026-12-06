@@ -25,7 +25,6 @@ let
     "fastfetch"
     "ghostty"
     "hypr"
-    "hyprpanel"
     "jrnl"
     "kitty"
     "lazygit"

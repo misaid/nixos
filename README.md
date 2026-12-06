@@ -196,8 +196,8 @@ sudo nixos-rebuild switch --rollback
 and `tmux` — the flake owns those (nvf / the omz module /
 `hosts/common/tmux.nix`).
 
-- **Static configs** (alacritty, cava, fastfetch, ghostty, hypr, hyprpanel,
-  jrnl, kitty, lazygit, mpv, neofetch, zathura) have two modes:
+- **Static configs** (alacritty, cava, fastfetch, ghostty, hypr, jrnl, kitty,
+  lazygit, mpv, neofetch, zathura) have two modes:
   - **Live** (the default, `my.dotfiles.live = "/home/<user>/dotfiles"`
     in `hosts/common/home.nix`): `~/.config/<app>` links into that checkout, which is
     cloned on activation if missing. Edit in place, then `git commit` in
@@ -224,8 +224,6 @@ and `tmux` — the flake owns those (nvf / the omz module /
   `.gitmodules` (`alacritty/themes`, `hypr/caelestia`, tmux plugins), which
   GitHub archives skip. The Alacritty themes are supplied from nixpkgs;
   tmux plugins are declared in `tmux.nix`.
-- `hyprpanel/` is linked but nixpkgs has no `hyprpanel` binary, so that
-  config stays dormant.
 
 ## Flatpaks (declarative)
 

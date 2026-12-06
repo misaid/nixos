@@ -43,7 +43,6 @@
     jrnl
     qbittorrent
     # caelestia-shell comes from its flake (see ./caelestia.nix).
-    # hyprpanel: config is linked, but nixpkgs carries no binary for it.
   ];
 
   # Live-link static configs into a writable checkout (edits are real git
