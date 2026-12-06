@@ -269,12 +269,19 @@ must be disabled in firmware. `hosts/common/secureboot.nix` adds
 `my.secureBoot.enable`, which defaults to the value in
 `hosts/<name>/secure-boot.nix` (`true` or `false`).
 
-**With the installer:** `install.sh` asks "Enable Secure Boot?" (or set
-`SECURE_BOOT=1`/`0`). If yes it creates the keys before the build, and after
-the switch enrolls them with `sbctl enroll-keys --microsoft` when the firmware
-is in Setup Mode (otherwise it tells you what to do). Put the firmware in
-Setup Mode before running it to get the whole thing in one pass, then turn
-Secure Boot on in firmware after the reboot.
+**With the installer:** two modes.
+
+- *Install* (`install.sh`): before the build it fetches `sbctl` and shows
+  `sbctl status`. If the firmware is already in Setup Mode it turns Secure Boot
+  on by itself (`SECURE_BOOT=0` to skip); otherwise it asks "Enable Secure
+  Boot?" (or set `SECURE_BOOT=1`/`0`). If on, it creates the keys before the
+  build and enrolls them after the switch with `sbctl enroll-keys --microsoft`
+  (when the firmware is in Setup Mode; otherwise it says what to do).
+- *Set up later* (`sudo bash install.sh secureboot [hostname]`): on an already
+  installed machine. Fetches `sbctl`, checks the firmware is in Setup Mode,
+  creates the keys, switches to the signed boot chain and enrolls the keys.
+
+Either way, turn Secure Boot on in the firmware after the reboot.
 
 **By hand:** do the steps in this order; switching on before the keys exist
 makes the rebuild fail.

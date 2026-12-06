@@ -21,9 +21,14 @@
 # The installed commit is always shown in the review step.
 # Flatpak groups: asked interactively, or FLATPAK_GROUPS=essentials,extras|none.
 # Regenerate an existing hardware config with REGEN_HW=1.
-# Secure Boot (lanzaboote): asked interactively, or SECURE_BOOT=1|0. The choice
-# is stored in hosts/<host>/secure-boot.nix; enabling it creates the signing keys
-# and, if the firmware is in Setup Mode, enrolls them after the switch.
+# Secure Boot (lanzaboote), two modes:
+#   install (default): asks "Enable Secure Boot?" (or SECURE_BOOT=1|0) and, when
+#     the firmware is already in Setup Mode, turns it on without asking. The
+#     choice is stored in hosts/<host>/secure-boot.nix. sbctl is fetched and the
+#     signing keys created before the build; the keys are enrolled after it.
+#   secureboot: sudo bash install.sh secureboot [hostname] sets Secure Boot up on
+#     an already installed machine: fetch sbctl, check the firmware is in Setup
+#     Mode, create keys, switch to the signed boot chain, enroll the keys.
 set -euo pipefail
 
 REPO="https://github.com/misaid/nixos"
@@ -58,8 +63,16 @@ export GUM_CONFIRM_SELECTED_BACKGROUND="$DEEP" GUM_CONFIRM_SELECTED_FOREGROUND="
 export GUM_INPUT_CURSOR_FOREGROUND="$LIGHT" GUM_INPUT_PROMPT_FOREGROUND="$LIGHT"
 export GUM_SPIN_SPINNER_FOREGROUND="$LIGHT"
 
+# `install.sh secureboot [hostname]` is a separate, shorter mode.
+MODE=install
+if [ "${1:-}" = secureboot ]; then
+  MODE=secureboot
+  shift
+fi
+
 STEP=0
 TOTAL=8
+[ "$MODE" = install ] || TOTAL=5
 START=$SECONDS
 
 phase() {
@@ -80,7 +93,9 @@ die() {
 SWITCHED=0
 on_interrupt() {
   printf "\n"
-  if [ "$SWITCHED" = 1 ]; then
+  if [ "$MODE" = secureboot ]; then
+    warn "Interrupted. Safe to re-run: sudo bash install.sh secureboot"
+  elif [ "$SWITCHED" = 1 ]; then
     warn "Interrupted after the switch. Set a password before rebooting: sudo passwd $USERNAME"
   else
     warn "Interrupted. Nothing was switched."
@@ -108,6 +123,59 @@ spin() {
     }
   fi
   ok "$title"
+}
+
+# sbctl: from PATH when already installed, else built from nixpkgs (needs network).
+SBCTL=""
+get_sbctl() {
+  SBCTL=$(command -v sbctl || true)
+  [ -n "$SBCTL" ] || SBCTL="$(nix-build '<nixpkgs>' -A sbctl --no-out-link)/bin/sbctl" || die "Could not get sbctl."
+}
+
+# Print sbctl's view of the firmware, e.g.
+#   Setup Mode:     ✓ Disabled
+#   Secure Boot:    ✓ Enabled
+show_sb_status() { "$SBCTL" status 2>&1 | sed 's/^/    /' || true; }
+
+# True when the firmware is in Setup Mode (no platform key: keys can be enrolled).
+# Needs sbctl, hence get_sbctl first.
+in_setup_mode() { "$SBCTL" status 2>/dev/null | grep -Eq '^Setup Mode:.*Enabled'; }
+
+# lanzaboote signs with these keys while switching, so they must exist first.
+create_keys() {
+  if [ ! -f /var/lib/sbctl/keys/db/db.pem ]; then
+    spin "Creating Secure Boot keys" "$SBCTL" create-keys
+    info "Back up /var/lib/sbctl; losing it means re-enrolling."
+  fi
+}
+
+# Enroll the keys, keeping Microsoft's. Only possible in Setup Mode; firmware
+# Secure Boot is still off at this point, so it cannot lock you out. Sets SB_STEP.
+SB_STEP=""
+enroll_keys() {
+  if "$SBCTL" enroll-keys --microsoft >/dev/null 2>&1; then
+    ok "Secure Boot keys enrolled (Microsoft keys kept)"
+    SB_STEP="Enable Secure Boot in the firmware menu, then check: bootctl status"
+  else
+    warn "Keys not enrolled: the firmware is not in Setup Mode, or they already are."
+    SB_STEP="Put the firmware in Setup Mode, then: sudo bash install.sh secureboot"
+  fi
+}
+
+# nom (nix-output-monitor) draws the build tree when it is available and we have
+# a terminal; otherwise plain nixos-rebuild output.
+build_switch() {
+  local build=(nixos-rebuild switch --flake "$DEST#$HOST")
+  if [ "$INTERACTIVE" = 1 ] && command -v nom >/dev/null 2>&1; then
+    # nom prints the text of every download (type 100) activity as a line. Raising
+    # its verbosity level past nom's cutoff hides those lines but keeps the
+    # Downloads panel counting them.
+    "${build[@]}" --log-format internal-json |&
+      sed -u '/"type":100/s/"level":3/"level":7/' | nom --json ||
+      die "nixos-rebuild failed. Fix the error above and re-run."
+  else
+    "${build[@]}" || die "nixos-rebuild failed. Fix the error above and re-run."
+  fi
 }
 
 # Linear blend LIGHT -> DEEP, row i of n.
@@ -159,6 +227,60 @@ if [ "$INTERACTIVE" = 1 ]; then
   gum style --margin "1 2" "$(banner)"
 else
   gum style --bold --foreground "$LIGHT" "NixOS installer  ($REPO, branch $BRANCH)"
+fi
+
+if [ "$MODE" = secureboot ]; then
+  phase "Checking this machine"
+  [ -d /sys/firmware/efi ] || die "Booted in BIOS mode. Secure Boot needs UEFI."
+  [ -e "$DEST/.git" ] || die "No config in $DEST. Run the installer first (without 'secureboot')."
+  cd "$DEST"
+  HOST="${1:-$(hostname)}"
+  [ -f "hosts/$HOST/configuration.nix" ] || die "Unknown host '$HOST'. Pass it: install.sh secureboot <hostname>"
+  [ -f "hosts/$HOST/hardware-configuration.nix" ] || die "hosts/$HOST/hardware-configuration.nix is missing; run the installer first."
+  ok "Host: $HOST"
+
+  phase "Getting sbctl"
+  get_sbctl
+  ok "sbctl: $SBCTL"
+
+  phase "Checking the firmware"
+  show_sb_status
+  if in_setup_mode; then
+    ok "Firmware is in Setup Mode"
+  else
+    warn "Firmware is not in Setup Mode, so the keys cannot be enrolled yet."
+    info "Enter the firmware menu, clear or reset the Secure Boot keys (platform key)"
+    info "and leave Secure Boot off, then run this again."
+    if [ "$INTERACTIVE" = 1 ]; then
+      gum confirm --default=false "Sign the boot chain anyway and enroll later?" || {
+        info "Aborted. Nothing was changed."
+        exit 0
+      }
+    else
+      exit 1
+    fi
+  fi
+
+  phase "Switching to the signed boot chain"
+  create_keys
+  printf 'true\n' >"hosts/$HOST/secure-boot.nix"
+  git add -N "hosts/$HOST/secure-boot.nix" 2>/dev/null || true
+  info "This rebuilds the system with lanzaboote."
+  build_switch
+  ok "System switched"
+
+  phase "Enrolling the keys"
+  if in_setup_mode; then
+    enroll_keys
+  else
+    SB_STEP="Put the firmware in Setup Mode, then: sudo bash install.sh secureboot"
+    warn "Keys not enrolled: the firmware is not in Setup Mode."
+  fi
+  printf '\n'
+  gum style --border double --border-foreground 114 --padding "1 3" --margin "0 0 1 0" \
+    "1. Reboot." \
+    "2. $SB_STEP"
+  exit 0
 fi
 
 # 1. System checks: UEFI (the shared base uses systemd-boot), network, disk.
@@ -312,21 +434,31 @@ ok "Flatpaks: ${FP_LABEL:-none}"
 
 # 5. Secure Boot (optional, lanzaboote). Stored per host in
 #    hosts/<host>/secure-boot.nix (tracked; this overwrites the default).
-#    Non-interactive: SECURE_BOOT=1|0, default is the previous choice.
+#    Firmware in Setup Mode (per `sbctl status`) means the keys can be enrolled
+#    right away, so that turns it on without asking.
+#    Otherwise: asked, or SECURE_BOOT=1|0; default is the previous choice.
 phase "Secure Boot"
+# sbctl first (also needed for the keys if you say yes): it is what reports
+# whether the firmware is in Setup Mode.
+get_sbctl
+show_sb_status
+SETUP_MODE=false
+in_setup_mode && SETUP_MODE=true
 SBF="hosts/$HOST/secure-boot.nix"
 SB_PREV=false
 [ -s "$SBF" ] && [ "$(tr -d ' \n' <"$SBF")" = true ] && SB_PREV=true
 case "${SECURE_BOOT:-}" in
-  "") SB=$SB_PREV ;;
+  "") if [ "$SETUP_MODE" = true ]; then SB=true; else SB=$SB_PREV; fi ;;
   1 | true | yes | on) SB=true ;;
   0 | false | no | off) SB=false ;;
   *) die "SECURE_BOOT must be 1 or 0 (got '$SECURE_BOOT')." ;;
 esac
-SBCTL=""
-if [ -z "${SECURE_BOOT:-}" ] && [ "$INTERACTIVE" = 1 ]; then
+if [ "$SETUP_MODE" = true ]; then
+  ok "Firmware is in Setup Mode: Secure Boot keys can be enrolled right away"
+  [ -n "${SECURE_BOOT:-}" ] || info "Enabling Secure Boot (SECURE_BOOT=0 to skip)."
+elif [ -z "${SECURE_BOOT:-}" ] && [ "$INTERACTIVE" = 1 ]; then
   info "Signs the boot chain so firmware with Secure Boot on will accept it."
-  info "Creates keys on this machine; enrolling them needs the firmware in Setup Mode."
+  info "Creates keys on this machine; enrolling them needs the firmware in Setup Mode (not the case now)."
   CONFIRM_ARGS=()
   [ "$SB_PREV" = false ] && CONFIRM_ARGS=(--default=false)
   ask "Enable Secure Boot?"
@@ -335,12 +467,7 @@ fi
 printf '%s\n' "$SB" >"$SBF"
 git add -N "$SBF" 2>/dev/null || true
 if [ "$SB" = true ]; then
-  # sbctl: from PATH when already installed, else built from nixpkgs.
-  SBCTL=$(command -v sbctl || true)
-  [ -n "$SBCTL" ] || SBCTL="$(nix-build '<nixpkgs>' -A sbctl --no-out-link)/bin/sbctl" || die "Could not get sbctl."
   ok "Secure Boot: on"
-  info "Firmware state:"
-  "$SBCTL" status 2>&1 | sed 's/^/    /' || true
 else
   ok "Secure Boot: off"
 fi
@@ -376,26 +503,11 @@ if [ "$INTERACTIVE" = 1 ]; then
   }
 fi
 
-# 7. Build and switch. nom (nix-output-monitor) draws the build tree when it is
-#    available and we have a terminal; otherwise plain nixos-rebuild output.
+# 7. Build and switch.
 phase "Building $HOST"
-# lanzaboote signs with these keys while switching, so they must exist first.
-if [ "$SB" = true ] && [ ! -f /var/lib/sbctl/keys/db/db.pem ]; then
-  spin "Creating Secure Boot keys" "$SBCTL" create-keys
-  info "Back up /var/lib/sbctl; losing it means re-enrolling."
-fi
+[ "$SB" != true ] || create_keys
 info "This takes a while: it downloads and builds the whole system."
-BUILD=(nixos-rebuild switch --flake "$DEST#$HOST")
-if [ "$INTERACTIVE" = 1 ] && command -v nom >/dev/null 2>&1; then
-  # nom prints the text of every download (type 100) activity as a line. Raising
-  # its verbosity level past nom's cutoff hides those lines but keeps the
-  # Downloads panel counting them.
-  "${BUILD[@]}" --log-format internal-json |&
-    sed -u '/"type":100/s/"level":3/"level":7/' | nom --json ||
-    die "nixos-rebuild failed. Fix the error above and re-run."
-else
-  "${BUILD[@]}" || die "nixos-rebuild failed. Fix the error above and re-run."
-fi
+build_switch
 SWITCHED=1
 ok "System switched"
 
@@ -416,16 +528,13 @@ else
   fi
 fi
 
-# Secure Boot keys: enroll (keeping Microsoft's) now that signed entries exist.
-# Firmware Secure Boot is still off at this point, so this cannot lock you out.
-SB_STEP=""
+# Secure Boot: enroll the keys now that the signed entries exist.
 if [ "$SB" = true ]; then
-  if "$SBCTL" enroll-keys --microsoft >/dev/null 2>&1; then
-    ok "Secure Boot keys enrolled (Microsoft keys kept)"
-    SB_STEP="Enable Secure Boot in the firmware menu, then check: bootctl status"
+  if in_setup_mode; then
+    enroll_keys
   else
-    warn "Keys not enrolled: the firmware is not in Setup Mode, or they already are."
-    SB_STEP="Setup Mode (clear the platform key), then: sudo sbctl enroll-keys --microsoft"
+    SB_STEP="Put the firmware in Setup Mode, then: sudo bash install.sh secureboot"
+    warn "Keys not enrolled: the firmware is not in Setup Mode."
   fi
 fi
 
