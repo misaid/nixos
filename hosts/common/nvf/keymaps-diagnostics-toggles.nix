@@ -31,13 +31,13 @@ _:
       key = "[q";
       mode = "n";
       action = "<cmd>cprev<cr>";
-      desc = "Previous Quickfix";
+      desc = "Previous Trouble/Quickfix Item";
     }
     {
       key = "]q";
       mode = "n";
       action = "<cmd>cnext<cr>";
-      desc = "Next Quickfix";
+      desc = "Next Trouble/Quickfix Item";
     }
 
     # format via LSP
@@ -126,7 +126,7 @@ _:
       key = "<leader>ul";
       mode = "n";
       action = "<cmd>set number!<cr>";
-      desc = "Toggle Line Number";
+      desc = "Toggle Line Numbers";
     }
     {
       key = "<leader>ub";

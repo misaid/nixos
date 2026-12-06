@@ -15,7 +15,16 @@ _:
       bash.enable = true;
       lua.enable = true;
       clang.enable = true;
-      rust.enable = true; # rust-analyzer
+      rust = {
+        enable = true;
+        # rustaceanvim manages rust-analyzer itself (as in LazyVim)
+        lsp.enable = false;
+        extensions = {
+          # lang.rust extra
+          rustaceanvim.enable = true;
+          crates-nvim.enable = true;
+        };
+      };
       python.enable = true;
       typescript.enable = true;
       tsx.enable = true;
@@ -23,6 +32,16 @@ _:
       yaml.enable = true;
       html.enable = true;
       tex.enable = true; # vimtex backend
+      # lazyvim.json extras: docker, sql, toml, dotnet, angular, tailwind
+      docker = {
+        enable = true;
+        # hadolint (haskell) fails to build at the pinned nixpkgs
+        extraDiagnostics.enable = false;
+      };
+      sql.enable = true;
+      toml.enable = true;
+      csharp.enable = true;
+      angular.enable = true;
       markdown = {
         enable = true;
         extensions.render-markdown-nvim = {
@@ -36,8 +55,43 @@ _:
       enable = true;
       formatOnSave = true;
       lightbulb.enable = true;
-      trouble.enable = true;
-      nvim-docs-view.enable = true;
+      presets.tailwindcss-language-server.enable = true; # lang.tailwind extra
+      # LazyVim attaches its LSP keys per buffer (keymaps-lazyvim.nix), so
+      # nvf's <leader>l* defaults are turned off.
+      mappings = {
+        goToDefinition = null;
+        goToDeclaration = null;
+        goToType = null;
+        listImplementations = null;
+        listReferences = null;
+        nextDiagnostic = null;
+        previousDiagnostic = null;
+        openDiagnosticFloat = null;
+        documentHighlight = null;
+        listDocumentSymbols = null;
+        addWorkspaceFolder = null;
+        removeWorkspaceFolder = null;
+        listWorkspaceFolders = null;
+        listWorkspaceSymbols = null;
+        hover = null;
+        signatureHelp = null;
+        renameSymbol = null;
+        codeAction = null;
+        format = null;
+        toggleFormatOnSave = null;
+      };
+      # <leader>x* / <leader>c[sS] keys live in keymaps-lazyvim.nix
+      trouble = {
+        enable = true;
+        mappings = {
+          workspaceDiagnostics = null;
+          documentDiagnostics = null;
+          lspReferences = null;
+          quickfix = null;
+          locList = null;
+          symbols = null;
+        };
+      };
     };
   };
 }

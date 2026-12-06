@@ -26,7 +26,7 @@ _:
       undofile = true;
       undolevels = 10000;
       updatetime = 200;
-      timeoutlen = 300;
+      tm = 300; # nvf's option name for timeoutlen
       scrolloff = 4;
       sidescrolloff = 8;
       signcolumn = "yes";
@@ -40,6 +40,19 @@ _:
       spelllang = "en";
       foldlevel = 99;
       foldmethod = "indent";
+
+      # LazyVim defaults the baremetal config inherits.
+      autowrite = true;
+      completeopt = "menu,menuone,noselect";
+      formatoptions = "jcroqlnt";
+      grepprg = "rg --vimgrep";
+      jumpoptions = "view";
+      laststatus = 3;
+      linebreak = true;
+      list = true;
+      shiftround = true;
+      virtualedit = "block";
+      wildmode = "longest:full,full";
     };
 
     clipboard = {

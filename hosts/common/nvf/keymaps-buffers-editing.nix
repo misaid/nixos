@@ -6,25 +6,25 @@ _:
     {
       key = "<S-h>";
       mode = "n";
-      action = "<cmd>bprevious<cr>";
+      action = "<cmd>BufferLineCyclePrev<cr>";
       desc = "Prev Buffer";
     }
     {
       key = "<S-l>";
       mode = "n";
-      action = "<cmd>bnext<cr>";
+      action = "<cmd>BufferLineCycleNext<cr>";
       desc = "Next Buffer";
     }
     {
       key = "[b";
       mode = "n";
-      action = "<cmd>bprevious<cr>";
+      action = "<cmd>BufferLineCyclePrev<cr>";
       desc = "Prev Buffer";
     }
     {
       key = "]b";
       mode = "n";
-      action = "<cmd>bnext<cr>";
+      action = "<cmd>BufferLineCycleNext<cr>";
       desc = "Next Buffer";
     }
     {
@@ -44,7 +44,7 @@ _:
       mode = "n";
       lua = true;
       action = "function() Snacks.bufdelete() end";
-      desc = "Delete Buffer";
+      desc = "delete buffer";
     }
     {
       key = "<leader>bo";
@@ -65,7 +65,7 @@ _:
       key = "<esc>";
       mode = "n";
       action = "<cmd>noh<cr>";
-      desc = "Clear hlsearch";
+      desc = "Escape and Clear hlsearch";
     }
     {
       key = "<leader>ur";
@@ -166,7 +166,7 @@ _:
       action = ">gv";
     }
 
-    # commenting below/above (uses comment-nvim's gcc)
+    # commenting below/above (uses the builtin gcc)
     {
       key = "gco";
       mode = "n";
@@ -180,19 +180,5 @@ _:
       desc = "Add Comment Above";
     }
 
-    # new file: <leader>fn, with <leader>fN as the alternate
-    {
-      key = "<leader>fN";
-      mode = "n";
-      action = "<cmd>enew<cr>";
-      desc = "New File";
-    }
-    {
-      key = "<leader>fn";
-      mode = "n";
-      lua = true;
-      action = "function() Snacks.notifier.show_history() end";
-      desc = "Notification History";
-    }
   ];
 }

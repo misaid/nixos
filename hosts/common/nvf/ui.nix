@@ -12,7 +12,35 @@ _:
     };
 
     statusline.lualine.enable = true;
-    telescope.enable = true;
+    fzf-lua.enable = true; # LazyVim fzf extra, keys in keymaps-lazyvim.nix
+    # Present on baremetal as leetcode's picker, but with no leader keys
+    # (the LazyVim fzf extra owns <leader>f* and <leader>s*).
+    telescope = {
+      enable = true;
+      mappings = {
+        findProjects = null;
+        findFiles = null;
+        liveGrep = null;
+        buffers = null;
+        helpTags = null;
+        open = null;
+        resume = null;
+        gitFiles = null;
+        gitCommits = null;
+        gitBufferCommits = null;
+        gitBranches = null;
+        gitStatus = null;
+        gitStash = null;
+        lspDocumentSymbols = null;
+        lspWorkspaceSymbols = null;
+        lspReferences = null;
+        lspImplementations = null;
+        lspDefinitions = null;
+        lspTypeDefinitions = null;
+        diagnostics = null;
+        treesitter = null;
+      };
+    };
     binds.whichKey.enable = true;
 
     mini.tabline.enable = false; # replaced by bufferline below
@@ -25,17 +53,19 @@ _:
     # `:lua require('mini.files').open()` in snacks.lua).
     mini.files.enable = true;
 
-    tabline.nvimBufferline.enable = true;
-
-    filetree.nvimTree = {
+    # Buffer tabs. The <leader>b* keys come from keymaps-lazyvim.nix.
+    tabline.nvimBufferline = {
       enable = true;
-      mappings.toggle = " e";
-      setupOpts.hijack_cursor = true;
-      # NOTE: nvf's openOnSetup opens the tree even for empty `[No Name]`
-      # buffers, which steals snacks' single-window condition and kills
-      # the dashboard on bare `nvim`. Directory opens still work via
-      # nvim-tree's own hijack_netrw.
-      openOnSetup = false;
+      mappings = {
+        cycleNext = null;
+        cyclePrevious = null;
+        pick = null;
+        sortByExtension = null;
+        sortByDirectory = null;
+        sortById = null;
+        moveNext = null;
+        movePrevious = null;
+      };
     };
   };
 }

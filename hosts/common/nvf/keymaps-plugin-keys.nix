@@ -55,7 +55,7 @@ _:
           end
         end
       '';
-      desc = "Super Tab";
+      desc = "vim.snippet.jump if active, otherwise <Tab>";
     }
     {
       key = "<S-Tab>";
@@ -76,7 +76,7 @@ _:
           end
         end
       '';
-      desc = "Super Shift-Tab";
+      desc = "vim.snippet.jump if active, otherwise <S-Tab>";
     }
 
     # search and replace (<leader>sr)
@@ -140,14 +140,6 @@ _:
       mode = "n";
       action = "<cmd>TodoTrouble<cr>";
       desc = "Todo (Trouble)";
-    }
-
-    # markdown browser preview
-    {
-      key = "<leader>cp";
-      mode = "n";
-      action = "<cmd>MarkdownPreviewToggle<cr>";
-      desc = "Markdown Preview";
     }
 
     # yank ring cycling

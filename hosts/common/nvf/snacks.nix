@@ -31,6 +31,9 @@ _:
         input.enabled = true;
         picker.enabled = true; # needed by dashboard pick() actions
         image.enabled = true;
+        explorer.enabled = true;
+        scope.enabled = true;
+        words.enabled = true;
         indent = {
           enabled = true;
           indent.enabled = false;

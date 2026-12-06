@@ -73,39 +73,5 @@ _:
     }
 
     # terminal
-    {
-      key = "<leader>fT";
-      mode = "n";
-      lua = true;
-      action = "function() Snacks.terminal() end";
-      desc = "Terminal (cwd)";
-    }
-    {
-      key = "<leader><leader>";
-      mode = "n";
-      lua = true;
-      action = "function() Snacks.terminal() end";
-      desc = "Terminal";
-    }
-    {
-      key = "<c-/>";
-      mode = [
-        "n"
-        "t"
-      ];
-      lua = true;
-      action = "function() Snacks.terminal.toggle() end";
-      desc = "Toggle Terminal";
-    }
-    {
-      key = "<c-_>";
-      mode = [
-        "n"
-        "t"
-      ];
-      lua = true;
-      action = "function() Snacks.terminal.toggle() end";
-      desc = "which_key_ignore";
-    }
   ];
 }

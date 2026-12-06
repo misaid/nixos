@@ -3,6 +3,19 @@
 {
   programs.nvf.settings.vim = {
 
+    # LazyVim's ai.supermaven extra. avante.nvim is deliberately not ported:
+    # it was uninstalled on the baremetal machine (and its nixpkgs package
+    # does not build at the pinned revision anyway).
+    assistant = {
+      supermaven-nvim = {
+        enable = true;
+        setupOpts = {
+          keymaps.accept_suggestion = null;
+          disable_inline_completion = true;
+        };
+      };
+    };
+
     # Plugins with no nvf module.
     # If a rebuild complains about a missing pkgs.vimPlugins attribute,
     # delete that entry here.
@@ -75,6 +88,67 @@
         # dressing.nvim (nicer vim.ui.select / vim.ui.input)
         package = pkgs.vimPlugins.dressing-nvim;
         setup = "require('dressing').setup()";
+      };
+      dial = {
+        # <C-a>/<C-x> increment, keys in keymaps-lazyvim.nix
+        package = pkgs.vimPlugins.dial-nvim;
+        setup = ''
+          local augend = require("dial.augend")
+          require("dial.config").augends:register_group({
+            default = {
+              augend.integer.alias.decimal,
+              augend.integer.alias.hex,
+              augend.date.alias["%Y/%m/%d"],
+              augend.constant.alias.bool,
+              augend.semver.alias.semver,
+              augend.constant.new({ elements = { "let", "const" } }),
+            },
+          })
+        '';
+      };
+      inc-rename = {
+        # incremental LSP rename
+        package = pkgs.vimPlugins.inc-rename-nvim;
+        setup = "require('inc_rename').setup()";
+      };
+      neotest = {
+        # lazyvim.json extra test.core; python adapter only (neotest-vstest
+        # is not in nixpkgs). Keys: keymaps-lazyvim.nix.
+        package = pkgs.vimPlugins.neotest;
+        setup = ''
+          require("neotest").setup({
+            adapters = {
+              require("neotest-python"),
+            },
+            status = { virtual_text = true },
+            output = { open_on_run = true },
+          })
+        '';
+      };
+      neotest-python = {
+        package = pkgs.vimPlugins.neotest-python;
+        setup = "";
+      };
+      vim-dadbod = {
+        package = pkgs.vimPlugins.vim-dadbod;
+        setup = "";
+      };
+      vim-dadbod-ui = {
+        # <leader>D (lang.sql extra)
+        package = pkgs.vimPlugins.vim-dadbod-ui;
+        setup = "vim.g.db_ui_use_nerd_fonts = 1";
+      };
+      vim-dadbod-completion = {
+        package = pkgs.vimPlugins.vim-dadbod-completion;
+        setup = "";
+      };
+      venv-selector = {
+        package = pkgs.vimPlugins.venv-selector-nvim;
+        setup = "require('venv-selector').setup()";
+      };
+      smear-cursor = {
+        package = pkgs.vimPlugins.smear-cursor-nvim;
+        setup = "require('smear_cursor').setup()";
       };
       markdown-preview = {
         # markdown-preview.nvim (<leader>cp).
