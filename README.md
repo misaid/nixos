@@ -266,14 +266,25 @@ Declare each secret in `hosts/common/secrets.nix`. It is then available as
 Off by default: the stock setup boots unsigned systemd-boot, so Secure Boot
 must be disabled in firmware. `hosts/common/secureboot.nix` adds
 [lanzaboote](https://github.com/nix-community/lanzaboote) (signed UKIs) behind
-`my.secureBoot.enable`. Do the steps in this order; switching on before the
-keys exist makes the rebuild fail.
+`my.secureBoot.enable`, which defaults to the value in
+`hosts/<name>/secure-boot.nix` (`true` or `false`).
+
+**With the installer:** `install.sh` asks "Enable Secure Boot?" (or set
+`SECURE_BOOT=1`/`0`). If yes it creates the keys before the build, and after
+the switch enrolls them with `sbctl enroll-keys --microsoft` when the firmware
+is in Setup Mode (otherwise it tells you what to do). Put the firmware in
+Setup Mode before running it to get the whole thing in one pass, then turn
+Secure Boot on in firmware after the reboot.
+
+**By hand:** do the steps in this order; switching on before the keys exist
+makes the rebuild fail.
 
 1. Create keys (once per machine): `sudo sbctl create-keys`. They live in
    `/var/lib/sbctl`; back that directory up and never commit it.
 2. Put the firmware's Secure Boot into **Setup Mode** (clear or reset the
    platform key in the UEFI menu). Leave Secure Boot itself off for now.
-3. In `hosts/<name>/configuration.nix` set `my.secureBoot.enable = true;` and
+3. Write `true` to `hosts/<name>/secure-boot.nix` (or set
+   `my.secureBoot.enable = true;` in `hosts/<name>/configuration.nix`) and
    run `sudo nixos-rebuild switch --flake /etc/nixos#<name>`.
 4. Check that every entry is signed: `sudo sbctl verify`. (The
    `*.efi` entries and the loader should show ✓; ignore the unsigned

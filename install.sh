@@ -21,6 +21,9 @@
 # The installed commit is always shown in the review step.
 # Flatpak groups: asked interactively, or FLATPAK_GROUPS=essentials,extras|none.
 # Regenerate an existing hardware config with REGEN_HW=1.
+# Secure Boot (lanzaboote): asked interactively, or SECURE_BOOT=1|0. The choice
+# is stored in hosts/<host>/secure-boot.nix; enabling it creates the signing keys
+# and, if the firmware is in Setup Mode, enrolls them after the switch.
 set -euo pipefail
 
 REPO="https://github.com/misaid/nixos"
@@ -29,7 +32,7 @@ REV="${NIXOS_REV:-}"
 DEST="/etc/nixos"
 
 if [ "$EUID" -ne 0 ]; then
-  exec sudo --preserve-env=NIXOS_BRANCH,NIXOS_REV,FLATPAK_GROUPS,REGEN_HW bash "$0" "$@"
+  exec sudo --preserve-env=NIXOS_BRANCH,NIXOS_REV,FLATPAK_GROUPS,REGEN_HW,SECURE_BOOT bash "$0" "$@"
 fi
 
 # Bootstrap gum + git only if either is missing; the guard prevents re-exec loops.
@@ -56,7 +59,7 @@ export GUM_INPUT_CURSOR_FOREGROUND="$LIGHT" GUM_INPUT_PROMPT_FOREGROUND="$LIGHT"
 export GUM_SPIN_SPINNER_FOREGROUND="$LIGHT"
 
 STEP=0
-TOTAL=7
+TOTAL=8
 START=$SECONDS
 
 phase() {
@@ -307,7 +310,42 @@ FP_LABEL=$(tr -d '[]"' <"$FP" | xargs)
 FP_LABEL="${FP_LABEL// / + }"
 ok "Flatpaks: ${FP_LABEL:-none}"
 
-# 5. Review, then confirm. Estimates: a from-scratch dry run of the system
+# 5. Secure Boot (optional, lanzaboote). Stored per host in
+#    hosts/<host>/secure-boot.nix (tracked; this overwrites the default).
+#    Non-interactive: SECURE_BOOT=1|0, default is the previous choice.
+phase "Secure Boot"
+SBF="hosts/$HOST/secure-boot.nix"
+SB_PREV=false
+[ -s "$SBF" ] && [ "$(tr -d ' \n' <"$SBF")" = true ] && SB_PREV=true
+case "${SECURE_BOOT:-}" in
+  "") SB=$SB_PREV ;;
+  1 | true | yes | on) SB=true ;;
+  0 | false | no | off) SB=false ;;
+  *) die "SECURE_BOOT must be 1 or 0 (got '$SECURE_BOOT')." ;;
+esac
+SBCTL=""
+if [ -z "${SECURE_BOOT:-}" ] && [ "$INTERACTIVE" = 1 ]; then
+  info "Signs the boot chain so firmware with Secure Boot on will accept it."
+  info "Creates keys on this machine; enrolling them needs the firmware in Setup Mode."
+  CONFIRM_ARGS=()
+  [ "$SB_PREV" = false ] && CONFIRM_ARGS=(--default=false)
+  ask "Enable Secure Boot?"
+  if gum confirm "${CONFIRM_ARGS[@]}" "Enable Secure Boot?"; then SB=true; else SB=false; fi
+fi
+printf '%s\n' "$SB" >"$SBF"
+git add -N "$SBF" 2>/dev/null || true
+if [ "$SB" = true ]; then
+  # sbctl: from PATH when already installed, else built from nixpkgs.
+  SBCTL=$(command -v sbctl || true)
+  [ -n "$SBCTL" ] || SBCTL="$(nix-build '<nixpkgs>' -A sbctl --no-out-link)/bin/sbctl" || die "Could not get sbctl."
+  ok "Secure Boot: on"
+  info "Firmware state:"
+  "$SBCTL" status 2>&1 | sed 's/^/    /' || true
+else
+  ok "Secure Boot: off"
+fi
+
+# 6. Review, then confirm. Estimates: a from-scratch dry run of the system
 #    (~4.3 GiB download, ~14 GiB unpacked) plus the chosen Flatpak groups.
 case "${FP_LABEL// + /,}" in
   "essentials,extras") FP_SIZE="~4.3 GiB download, ~10.7 GiB disk"; NEED_GB=27 ;;
@@ -322,6 +360,7 @@ printf '%s\n' \
   "Branch|$BRANCH" \
   "Commit|$COMMIT" \
   "Flatpaks|${FP_LABEL:-none}" \
+  "Secure Boot|$SB" \
   "Free disk|${AVAIL_GB:-?} GiB" \
   "System size|~4.3 GiB download, ~14 GiB disk" \
   "Flatpak size|${FP_SIZE:-none}" \
@@ -337,9 +376,14 @@ if [ "$INTERACTIVE" = 1 ]; then
   }
 fi
 
-# 6. Build and switch. nom (nix-output-monitor) draws the build tree when it is
+# 7. Build and switch. nom (nix-output-monitor) draws the build tree when it is
 #    available and we have a terminal; otherwise plain nixos-rebuild output.
 phase "Building $HOST"
+# lanzaboote signs with these keys while switching, so they must exist first.
+if [ "$SB" = true ] && [ ! -f /var/lib/sbctl/keys/db/db.pem ]; then
+  spin "Creating Secure Boot keys" "$SBCTL" create-keys
+  info "Back up /var/lib/sbctl; losing it means re-enrolling."
+fi
 info "This takes a while: it downloads and builds the whole system."
 BUILD=(nixos-rebuild switch --flake "$DEST#$HOST")
 if [ "$INTERACTIVE" = 1 ] && command -v nom >/dev/null 2>&1; then
@@ -355,7 +399,7 @@ fi
 SWITCHED=1
 ok "System switched"
 
-# 7. Login password, only if the user has none yet. A password set in the
+# 8. Login password, only if the user has none yet. A password set in the
 #    graphical installer survives the rebuild (mutableUsers keeps /etc/shadow).
 phase "Finishing up"
 if passwd --status "$USERNAME" 2>/dev/null | grep -q " P "; then
@@ -372,14 +416,30 @@ else
   fi
 fi
 
+# Secure Boot keys: enroll (keeping Microsoft's) now that signed entries exist.
+# Firmware Secure Boot is still off at this point, so this cannot lock you out.
+SB_STEP=""
+if [ "$SB" = true ]; then
+  if "$SBCTL" enroll-keys --microsoft >/dev/null 2>&1; then
+    ok "Secure Boot keys enrolled (Microsoft keys kept)"
+    SB_STEP="Enable Secure Boot in the firmware menu, then check: bootctl status"
+  else
+    warn "Keys not enrolled: the firmware is not in Setup Mode, or they already are."
+    SB_STEP="Setup Mode (clear the platform key), then: sudo sbctl enroll-keys --microsoft"
+  fi
+fi
+
 ELAPSED=$((SECONDS - START))
 printf '\n'
 gum style --bold --foreground 114 "✓ Installed in $((ELAPSED / 60))m $((ELAPSED % 60))s"
-gum style --border double --border-foreground 114 --padding "1 3" --margin "0 0 1 0" \
-  "1. Reboot and pick the newest generation." \
-  "2. Remove $DEST.bak when you're happy." \
-  "3. Flatpaks install in the background:" \
+NEXT=(
+  "1. Reboot and pick the newest generation."
+  "2. Remove $DEST.bak when you're happy."
+  "3. Flatpaks install in the background:"
   "     journalctl -u flatpak-managed-install"
+)
+[ -z "$SB_STEP" ] || NEXT+=("4. Secure Boot: $SB_STEP")
+gum style --border double --border-foreground 114 --padding "1 3" --margin "0 0 1 0" "${NEXT[@]}"
 
 if [ "$INTERACTIVE" = 1 ] && gum confirm --default=false "Reboot now?"; then
   systemctl reboot

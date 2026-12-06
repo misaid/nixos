@@ -56,9 +56,9 @@
     let
       # Add a machine here: <host directory> = { system arch }.
       # The directory must contain configuration.nix, home.nix, username.nix
-      # (the login name, e.g. "nixmo") and flatpak-groups.nix (e.g. [ "essentials" ]).
-      # Those two are tracked with defaults; install.sh overwrites them per
-      # machine. hardware-configuration.nix is generated per machine and
+      # (the login name, e.g. "nixmo") and flatpak-groups.nix (e.g. [ "essentials" ]);
+      # secure-boot.nix (true/false) is optional. These are tracked with
+      # defaults; install.sh overwrites them per machine. hardware-configuration.nix is generated per machine and
       # gitignored; mkHost refuses to evaluate without it.
       hosts = {
         vmware.system = "x86_64-linux";
