@@ -197,7 +197,7 @@ and `tmux` — the flake owns those (nvf / the omz module /
 `hosts/common/tmux.nix`).
 
 - **Static configs** (alacritty, cava, fastfetch, ghostty, hypr, hyprpanel,
-  jrnl, kitty, lazygit, mpv, neofetch, zathura, zed) have two modes:
+  jrnl, kitty, lazygit, mpv, neofetch, zathura) have two modes:
   - **Live** (the default, `my.dotfiles.live = "/home/<user>/dotfiles"`
     in `hosts/common/home.nix`): `~/.config/<app>` links into that checkout, which is
     cloned on activation if missing. Edit in place, then `git commit` in

@@ -32,7 +32,6 @@ let
     "mpv"
     "neofetch"
     "zathura"
-    "zed"
   ];
 
   # Configs the app rewrites at runtime (links would make it write into the

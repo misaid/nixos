@@ -40,7 +40,6 @@
     cava
     mpv
     vlc
-    zed-editor
     jrnl
     qbittorrent
     # caelestia-shell comes from its flake (see ./caelestia.nix).
