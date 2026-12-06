@@ -152,6 +152,38 @@ nix-shell -p git --run "sudo nixos-rebuild switch --flake /etc/nixos#<name>"
 sudo passwd nixmo   # replace nixmo with your login username
 ```
 
+### Without the GUI installer (encrypted disk)
+
+If the graphical installer is not an option, the same script can partition and
+install from the live ISO. It only needs a terminal:
+
+```bash
+curl -fsSL -o /tmp/install.sh https://nix.msaid.dev
+sudo bash /tmp/install.sh --disk             # asks: host, username, disk, passphrase
+# or: sudo DISK=/dev/sda bash /tmp/install.sh --disk vmware yourname
+```
+
+It erases the chosen whole disk, creates a **5 GiB vfat ESP at `/boot`** and a
+**LUKS2 container with ext4 filling the rest**, then installs a small stock
+NixOS and copies this repo to `/etc/nixos` with the host, username, Flatpak and
+Secure Boot choices already recorded. The passphrase is read with `gum`, so it
+is never echoed, in the process list or in your shell history; it is asked on
+every boot afterwards. The disk chooser hides the live medium.
+
+Reboot, log in as `root` (the password `nixos-install` just asked for), and run
+the normal installer once more to build the full flake (if there is no wired
+network, connect Wi-Fi first with `nmtui`):
+
+```bash
+sudo bash /etc/nixos/install.sh vmware yourname
+```
+
+The split is deliberate: the live ISO keeps its Nix store in RAM, so a full
+~14 GiB system would not fit. The second run does the real build from disk. For
+the same reason, give the VM 4 GiB+ of RAM for the first (stock) install — and
+prefer the minimal ISO over the graphical one when RAM is tight, since the
+desktop takes a large share of it.
+
 ## Everyday use (run from /etc/nixos)
 
 ```bash

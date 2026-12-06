@@ -21,6 +21,15 @@
 # The installed commit is always shown in the review step.
 # Flatpak groups: asked interactively, or FLATPAK_GROUPS=essentials,extras|none.
 # Regenerate an existing hardware config with REGEN_HW=1.
+# Disk setup (no GUI installer), for the live ISO:
+#   sudo bash install.sh --disk [hostname] [username]
+#   Wipes the chosen whole disk, creates a 5 GiB vfat ESP at /boot and a LUKS2
+#   container with ext4 filling the rest, then installs a small stock NixOS and
+#   puts this repo (with the host, username, Flatpak and Secure Boot choices
+#   already set) in /etc/nixos. The flake is built on first boot, where the live
+#   ISO's RAM limit no longer applies. The passphrase is read with gum, so it is
+#   never echoed, in argv or in the environment. DISK=/dev/sdX skips the disk
+#   chooser; the passphrase and root password still need a terminal.
 # Secure Boot (lanzaboote), two modes:
 #   install (default): asks "Enable Secure Boot?" (or SECURE_BOOT=1|0) and, when
 #     the firmware is already in Setup Mode, turns it on without asking. The
@@ -37,7 +46,7 @@ REV="${NIXOS_REV:-}"
 DEST="/etc/nixos"
 
 if [ "$EUID" -ne 0 ]; then
-  exec sudo --preserve-env=NIXOS_BRANCH,NIXOS_REV,FLATPAK_GROUPS,REGEN_HW,SECURE_BOOT bash "$0" "$@"
+  exec sudo --preserve-env=NIXOS_BRANCH,NIXOS_REV,FLATPAK_GROUPS,REGEN_HW,SECURE_BOOT,DISK bash "$0" "$@"
 fi
 
 # Bootstrap gum + git only if either is missing; the guard prevents re-exec loops.
@@ -63,16 +72,32 @@ export GUM_CONFIRM_SELECTED_BACKGROUND="$DEEP" GUM_CONFIRM_SELECTED_FOREGROUND="
 export GUM_INPUT_CURSOR_FOREGROUND="$LIGHT" GUM_INPUT_PROMPT_FOREGROUND="$LIGHT"
 export GUM_SPIN_SPINNER_FOREGROUND="$LIGHT"
 
-# `install.sh secureboot [hostname]` is a separate, shorter mode.
+# `install.sh secureboot [hostname]` is a separate, shorter mode; `--disk`
+# partitions and installs from the live ISO instead of the GUI installer.
 MODE=install
-if [ "${1:-}" = secureboot ]; then
-  MODE=secureboot
-  shift
+case "${1:-}" in
+  secureboot | --secureboot)
+    MODE=secureboot
+    shift
+    ;;
+  disk | --disk)
+    MODE=disk
+    shift
+    ;;
+esac
+
+# Disk mode runs on the live ISO: clone into tmpfs (the ISO's /etc/nixos is
+# stock and is replaced later), and hand the repo to the new system at the end.
+if [ "$MODE" = disk ]; then
+  DEST="/run/nixos-install/repo"
 fi
 
 STEP=0
 TOTAL=8
-[ "$MODE" = install ] || TOTAL=5
+case "$MODE" in
+  secureboot) TOTAL=5 ;;
+  disk) TOTAL=9 ;;
+esac
 START=$SECONDS
 
 phase() {
@@ -95,6 +120,12 @@ on_interrupt() {
   printf "\n"
   if [ "$MODE" = secureboot ]; then
     warn "Interrupted. Safe to re-run: sudo bash install.sh secureboot"
+  elif [ "$MODE" = disk ]; then
+    if [ "$SWITCHED" = 1 ]; then
+      warn "Interrupted after NixOS was installed. The disk is written; reboot and continue."
+    else
+      warn "Interrupted. The disk may be partly set up; re-run: sudo bash install.sh --disk"
+    fi
   elif [ "$SWITCHED" = 1 ]; then
     warn "Interrupted after the switch. Set a password before rebooting: sudo passwd $USERNAME"
   else
@@ -123,6 +154,41 @@ spin() {
     }
   fi
   ok "$title"
+}
+
+# Device node for partition N of whole disk $1. Disks whose name ends in a
+# digit (nvme0n1, mmcblk0) insert a `p`; SATA/virtio (/dev/sda, /dev/vda) do not.
+part_path() {
+  case "$1" in
+    *[0-9]) printf '%sp%s\n' "$1" "$2" ;;
+    *) printf '%s%s\n' "$1" "$2" ;;
+  esac
+}
+
+# True when this disk is (or backs) the live medium or the running system,
+# so it must not be offered.
+disk_is_live() {
+  local mp
+  while IFS= read -r mp; do
+    case "$mp" in
+      / | /boot | /boot/* | /home | /home/* | /iso | /run/iso | /nix/* | /mnt | /mnt/*) return 0 ;;
+    esac
+  done < <(lsblk -nro MOUNTPOINTS "$1" 2>/dev/null)
+  return 1
+}
+
+# Whole disks that can be erased, one per line, live medium excluded. The first
+# field is always the device path.
+list_disks() {
+  local dev
+  while IFS= read -r dev; do
+    [ -b "$dev" ] || continue
+    # zram and loop devices are disks to lsblk but cannot hold an install.
+    case "${dev##*/}" in zram* | loop* | ram* | sr*) continue ;; esac
+    [ "$(lsblk -dno TYPE "$dev" 2>/dev/null)" = disk ] || continue
+    disk_is_live "$dev" && continue
+    lsblk -dpno NAME,SIZE,MODEL "$dev" 2>/dev/null | sed 's/  */  /g'
+  done < <(lsblk -dpno NAME 2>/dev/null)
 }
 
 # sbctl: from PATH when already installed, else built from the nixpkgs this
@@ -296,27 +362,36 @@ phase "Checking this machine"
 ok "UEFI firmware"
 spin "Reaching cache.nixos.org" curl -fsS -m 10 -I https://cache.nixos.org/nix-cache-info ||
   die "No network. The build downloads everything from the NixOS cache."
-AVAIL_GB=$(df -BG --output=avail "$(dirname "$DEST")" | tail -n1 | tr -dc '0-9')
-# Needed space: ~14 GiB for the system (dry run of the build, unpacked) plus
-# ~2 GiB headroom, then the chosen Flatpaks (apps + runtimes) on top.
-# Not enough space shows in red; interactive runs may still continue.
-SPACE_OVERRIDE=0
-space_check() {
-  local need=$1
-  [ "${AVAIL_GB:-0}" -ge "$need" ] && return 0
-  gum style --foreground 203 --bold "  ✗ Not enough disk space: ${AVAIL_GB:-?} GiB free, about $need GiB needed." >&2
-  [ "$SPACE_OVERRIDE" = 1 ] && return 0
-  [ "$INTERACTIVE" = 1 ] || exit 1
-  gum confirm --default=false "Continue anyway?" || {
-    info "Aborted. Nothing was changed."
-    exit 1
+if [ "$MODE" = disk ]; then
+  # The disk path writes a real disk and asks for two passwords with gum.
+  [ "$INTERACTIVE" = 1 ] ||
+    die "The disk installer needs a terminal: it asks for the LUKS passphrase and the root password."
+else
+  AVAIL_GB=$(df -BG --output=avail "$(dirname "$DEST")" | tail -n1 | tr -dc '0-9')
+  # Needed space: ~14 GiB for the system (dry run of the build, unpacked) plus
+  # ~2 GiB headroom, then the chosen Flatpaks (apps + runtimes) on top.
+  # Not enough space shows in red; interactive runs may still continue.
+  SPACE_OVERRIDE=0
+  space_check() {
+    local need=$1
+    [ "${AVAIL_GB:-0}" -ge "$need" ] && return 0
+    gum style --foreground 203 --bold "  ✗ Not enough disk space: ${AVAIL_GB:-?} GiB free, about $need GiB needed." >&2
+    [ "$SPACE_OVERRIDE" = 1 ] && return 0
+    [ "$INTERACTIVE" = 1 ] || exit 1
+    gum confirm --default=false "Continue anyway?" || {
+      info "Aborted. Nothing was changed."
+      exit 1
+    }
+    SPACE_OVERRIDE=1
   }
-  SPACE_OVERRIDE=1
-}
-if [ "${AVAIL_GB:-0}" -ge 16 ]; then ok "${AVAIL_GB} GiB free (the system alone needs ~14 GiB, ~4.3 GiB of it downloaded)"; else space_check 16; fi
+  if [ "${AVAIL_GB:-0}" -ge 16 ]; then ok "${AVAIL_GB} GiB free (the system alone needs ~14 GiB, ~4.3 GiB of it downloaded)"; else space_check 16; fi
+fi
 
 # 2. Back up the stock config (holds the generated hardware-configuration.nix), clone.
 phase "Fetching the config"
+if [ "$MODE" = disk ]; then
+  mkdir -p "$(dirname "$DEST")"
+fi
 if [ -d "$DEST" ] && [ ! -e "$DEST/.git" ]; then
   mv "$DEST" "$DEST.bak"
   ok "Backed up stock config to $DEST.bak"
@@ -369,19 +444,24 @@ ok "User: $USERNAME"
 
 # This machine's hardware config (gitignored: UUIDs differ per install).
 HW="hosts/$HOST/hardware-configuration.nix"
-if [ -s "$HW" ] && [ "${REGEN_HW:-0}" != 1 ]; then
+if [ "$MODE" = disk ]; then
+  # It can only be generated once the new root is mounted (phase 8).
+  info "The hardware config is generated after the disk is mounted."
+elif [ -s "$HW" ] && [ "${REGEN_HW:-0}" != 1 ]; then
   info "Keeping existing $HW (REGEN_HW=1 to regenerate)."
 else
   nixos-generate-config --show-hardware-config >"$HW"
   ok "Generated $HW"
 fi
 
-# The ESP must be mounted at /boot.
-grep -q 'fileSystems."/boot"' "$HW" || die "No /boot ESP in the hardware config — reinstall with UEFI enabled."
+if [ "$MODE" != disk ]; then
+  # The ESP must be mounted at /boot.
+  grep -q 'fileSystems."/boot"' "$HW" || die "No /boot ESP in the hardware config — reinstall with UEFI enabled."
 
-# Stage it so the flake can see it. Flakes only evaluate git-tracked files,
-# but NEVER commit this file (it would publish your disk UUIDs).
-git add -f "$HW"
+  # Stage it so the flake can see it. Flakes only evaluate git-tracked files,
+  # but NEVER commit this file (it would publish your disk UUIDs).
+  git add -f "$HW"
+fi
 
 # 4. Flatpak apps: yes/no, then which groups. The choice is stored per host in
 #    hosts/<host>/flatpak-groups.nix (tracked; this overwrites the default).
@@ -445,12 +525,19 @@ ok "Flatpaks: ${FP_LABEL:-none}"
 #    right away, so that turns it on without asking.
 #    Otherwise: asked, or SECURE_BOOT=1|0; default is the previous choice.
 phase "Secure Boot"
-# sbctl first (also needed for the keys if you say yes): it is what reports
-# whether the firmware is in Setup Mode.
-get_sbctl
-show_sb_status
-SETUP_MODE=false
-in_setup_mode && SETUP_MODE=true
+if [ "$MODE" = disk ]; then
+  # The stock install ignores this; the first-boot run of install.sh creates
+  # and enrolls the keys (it re-checks Setup Mode then).
+  SETUP_MODE=false
+  info "Keys are created and enrolled on first boot, by install.sh."
+else
+  # sbctl first (also needed for the keys if you say yes): it is what reports
+  # whether the firmware is in Setup Mode.
+  get_sbctl
+  show_sb_status
+  SETUP_MODE=false
+  in_setup_mode && SETUP_MODE=true
+fi
 SBF="hosts/$HOST/secure-boot.nix"
 SB_PREV=false
 [ -s "$SBF" ] && [ "$(tr -d ' \n' <"$SBF")" = true ] && SB_PREV=true
@@ -477,6 +564,201 @@ if [ "$SB" = true ]; then
   ok "Secure Boot: on"
 else
   ok "Secure Boot: off"
+fi
+
+# 6. Disk and encryption (disk mode only): choose the disk and the passphrase,
+#    then review and confirm before anything is written. The target layout is
+#    5 GiB vfat ESP at /boot plus a LUKS2 container with ext4 filling the rest.
+if [ "$MODE" = disk ]; then
+  phase "Disk and encryption"
+  for tool in parted cryptsetup mkfs.fat mkfs.ext4 wipefs udevadm nixos-generate-config nixos-install; do
+    command -v "$tool" >/dev/null || die "$tool is missing; run this from the NixOS installer ISO."
+  done
+  if [ -n "${DISK:-}" ]; then
+    [ -b "$DISK" ] || die "DISK=$DISK is not a block device."
+    [ "$(lsblk -dno TYPE "$DISK" 2>/dev/null)" = disk ] ||
+      die "DISK=$DISK is not a whole disk (pass /dev/sda, not /dev/sda1)."
+    disk_is_live "$DISK" && die "DISK=$DISK holds the live medium or the running system."
+    # Resolve /dev/disk/by-id/... so the partition names below are right.
+    DISK=$(readlink -f "$DISK")
+    ok "Disk: $DISK"
+  else
+    mapfile -t DISKS < <(list_disks)
+    [ "${#DISKS[@]}" -gt 0 ] || die "No installable disks found."
+    if [ "${#DISKS[@]}" -eq 1 ]; then
+      DISK="${DISKS[0]%% *}"
+      info "Only one installable disk."
+    else
+      ask "Which disk will be erased?"
+      DISK=$(gum choose --header "Disk" "${DISKS[@]}") || die "No disk chosen."
+      DISK="${DISK%% *}"
+      [ -n "$DISK" ] || die "No disk chosen."
+    fi
+    ok "Disk: $DISK"
+  fi
+  info "Layout: 5 GiB ESP (vfat, /boot) + LUKS2 root filling the rest (ext4)."
+
+  # gum input is a raw terminal prompt: no echo, no argv, no environment. The
+  # passphrase only ever reaches cryptsetup through a pipe on stdin.
+  ask "LUKS passphrase for the new encrypted root"
+  while :; do
+    PASS=$(gum input --password --placeholder "Passphrase") || die "No passphrase entered."
+    [ -n "$PASS" ] || {
+      warn "Empty passphrase."
+      continue
+    }
+    PASS2=$(gum input --password --placeholder "Repeat passphrase") || die "No passphrase entered."
+    [ "$PASS" = "$PASS2" ] && break
+    warn "Passphrases do not match. Try again."
+  done
+  unset PASS2
+  ok "Passphrase set (it is asked on every boot)."
+
+  # 7. Review the destructive step.
+  phase "Review"
+  DISK_SIZE=$(lsblk -dno SIZE "$DISK" | xargs)
+  DISK_MODEL=$(lsblk -dno MODEL "$DISK" | xargs)
+  DISK_SERIAL=$(lsblk -dno SERIAL "$DISK" | xargs)
+  printf '%s\n' \
+    "Host|$HOST" \
+    "User|$USERNAME" \
+    "Branch|$BRANCH" \
+    "Commit|$COMMIT" \
+    "Disk|$DISK ($DISK_SIZE)" \
+    "Model|${DISK_MODEL:-unknown}" \
+    "Serial|${DISK_SERIAL:-unknown}" \
+    "Layout|5 GiB ESP (vfat) + LUKS2 root (ext4)" \
+    "Encryption|LUKS2, passphrase" \
+    "Flatpaks|${FP_LABEL:-none}" \
+    "Secure Boot|$SB" \
+    "Config|this repo, written to /etc/nixos" |
+    gum table --print --separator "|" --columns "Setting,Value" --widths 16,52 \
+      --border rounded --border.foreground "$DEEP"
+  printf '\n'
+  gum confirm --default=false "Erase $DISK and install NixOS?" || {
+    info "Aborted. Nothing was changed."
+    exit 0
+  }
+
+  # 8. Write the disk, install a small stock NixOS, then hand over this repo.
+  phase "Installing NixOS"
+  EFI=$(part_path "$DISK" 1)
+  ROOT=$(part_path "$DISK" 2)
+
+  # Undo anything an earlier attempt left attached; a mounted or open disk
+  # makes the wipe and the partition re-read fail.
+  umount -R /mnt 2>/dev/null || true
+  while IFS= read -r line; do
+    name=${line%% *}
+    type=${line##* }
+    if [ "$type" = crypt ]; then
+      cryptsetup close "$name" 2>/dev/null || true
+    fi
+  done < <(lsblk -nlo NAME,TYPE "$DISK" 2>/dev/null)
+
+  spin "Wiping $DISK" wipefs -a "$DISK"
+  # parted is part of the installer profile, so it is on every NixOS ISO.
+  # 1MiB start is aligned, 5 GiB ESP, the rest one Linux partition for LUKS.
+  spin "Creating the partition table" parted --script "$DISK" -- \
+    mklabel gpt \
+    mkpart ESP fat32 1MiB 5GiB \
+    set 1 esp on \
+    mkpart cryptroot 5GiB 100%
+  # udev can lag behind the new table; wait for both nodes instead of letting
+  # luksFormat run against a device that is not there yet.
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    [ -b "$EFI" ] && [ -b "$ROOT" ] && break
+    udevadm settle
+    sleep 1
+  done
+  [ -b "$ROOT" ] || die "Partition $ROOT did not appear; the disk may be in use."
+  spin "Clearing old signatures" wipefs -a "$ROOT"
+  spin "Formatting the ESP" mkfs.fat -F 32 -n BOOT "$EFI"
+
+  # Defaults on purpose: no --sector-size, --use-random, --key-size or --hash.
+  printf '%s' "$PASS" | cryptsetup --batch-mode --type luks2 --key-file - luksFormat "$ROOT" ||
+    die "cryptsetup luksFormat failed (the error is above)."
+  ok "Created the LUKS2 container"
+  printf '%s' "$PASS" | cryptsetup --key-file - open "$ROOT" cryptroot ||
+    die "cryptsetup open failed."
+  unset PASS
+  ok "Opened /dev/mapper/cryptroot"
+  spin "Formatting the encrypted root" mkfs.ext4 -L nixos /dev/mapper/cryptroot
+  spin "Mounting the new system" mount /dev/mapper/cryptroot /mnt
+  mkdir -p /mnt/boot
+  spin "Mounting the ESP at /boot" mount -o umask=0077 "$EFI" /mnt/boot
+
+  # This machine's hardware config, now that the real root and ESP are mounted.
+  spin "Scanning the new system" nixos-generate-config --root /mnt
+  HW="hosts/$HOST/hardware-configuration.nix"
+  cp /mnt/etc/nixos/hardware-configuration.nix "$HW"
+  grep -q 'fileSystems."/boot"' "$HW" || die "No /boot ESP in the generated hardware config."
+  git add -f "$HW"
+  ok "Generated $HW"
+
+  # Bootstrap config for the first boot only. Written here rather than kept
+  # from nixos-generate-config so the bootloader, network and flakes are known
+  # to work in this LUKS/UEFI layout.
+  STATE=$(nixos-version | cut -d. -f1,2)
+  cat >/mnt/etc/nixos/configuration.nix <<EOF
+# Throwaway bootstrap config: the first boot runs install.sh, which points
+# /etc/nixos at this flake and switches to the real system.
+{ pkgs, ... }:
+
+{
+  imports = [ ./hardware-configuration.nix ];
+
+  boot.loader.systemd-boot.enable = true;
+  boot.loader.efi.canTouchEfiVariables = true;
+
+  networking.hostName = "nixos";
+  networking.networkmanager.enable = true;
+
+  nix.settings.experimental-features = [ "nix-command" "flakes" ];
+  # git and gum let the first-boot install.sh run without bootstrapping
+  # anything through nix-shell (which needs a <nixpkgs> channel).
+  environment.systemPackages = [ pkgs.git pkgs.gum ];
+
+  system.stateVersion = "$STATE";
+}
+EOF
+  ok "Wrote the bootstrap config"
+
+  info "Installing the stock system only: the live ISO runs in RAM, so the"
+  info "full flake is built on first boot instead. It asks for a root password."
+  nixos-install || die "nixos-install failed (the error is above)."
+  ok "NixOS installed on $DISK"
+
+  # Replace the stock config with the repo clone, choices included, so the
+  # first-boot run of install.sh does not clone or regenerate anything. Copy
+  # beside it first, so a failed copy leaves the stock config intact.
+  rm -rf /mnt/etc/nixos.new
+  cp -a "$DEST" /mnt/etc/nixos.new
+  rm -rf /mnt/etc/nixos
+  mv /mnt/etc/nixos.new /mnt/etc/nixos
+  ok "Config in /mnt/etc/nixos"
+  spin "Unmounting" umount -R /mnt
+  cryptsetup close cryptroot
+  SWITCHED=1
+  ok "Unmounted"
+
+  # 9. Hand back to the installed system.
+  phase "Finishing up"
+  ELAPSED=$((SECONDS - START))
+  printf '\n'
+  gum style --bold --foreground 114 "✓ Installed in $((ELAPSED / 60))m $((ELAPSED % 60))s"
+  NEXT=(
+    "1. Reboot and remove the installation media."
+    "2. Log in as root, with the password nixos-install just set."
+    "3. Finish the setup with the full flake:"
+    "     sudo bash /etc/nixos/install.sh $HOST $USERNAME"
+    "4. The LUKS passphrase is required at every boot."
+  )
+  gum style --border double --border-foreground 114 --padding "1 3" --margin "0 0 1 0" "${NEXT[@]}"
+  if [ "$INTERACTIVE" = 1 ] && gum confirm --default=false "Reboot now?"; then
+    systemctl reboot
+  fi
+  exit 0
 fi
 
 # 6. Review, then confirm. Estimates: a from-scratch dry run of the system
